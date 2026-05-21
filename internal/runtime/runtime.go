@@ -15,13 +15,19 @@ import (
 
 	"github.com/TheLion/proxmoxvue-agent/internal/commands"
 	"github.com/TheLion/proxmoxvue-agent/internal/config"
+	"github.com/TheLion/proxmoxvue-agent/internal/eventdetect"
 	"github.com/TheLion/proxmoxvue-agent/internal/keysync"
 	"github.com/TheLion/proxmoxvue-agent/internal/proxmox"
 	"github.com/TheLion/proxmoxvue-agent/internal/remoteconfig"
 	"github.com/TheLion/proxmoxvue-agent/internal/supabase"
+	"github.com/TheLion/proxmoxvue-agent/internal/webhook"
 )
 
 const defaultPollInterval = 30 * time.Second
+
+// tasksWatchInterval is the cadence of the vzdump backup-failure poll.
+// It runs on its own ticker, separate from the snapshot push loop.
+const tasksWatchInterval = 60 * time.Second
 
 // Start runs until ctx is cancelled. Returns ErrRefreshRevoked if the
 // Supabase session was revoked — caller should exit with a distinct
@@ -40,7 +46,8 @@ func Start(ctx context.Context, configPath, version string, rc remoteconfig.Conf
 	if info, statErr := os.Stat(configPath); statErr == nil {
 		slog.Debug("config loaded", "path", configPath, "mtime", info.ModTime().UTC().Format(time.RFC3339), "size", info.Size())
 	}
-	if err := validate(cfg); err != nil {
+	mode, err := validateConfig(cfg)
+	if err != nil {
 		return fmt.Errorf("config invalid: %w", err)
 	}
 
@@ -57,26 +64,86 @@ func Start(ctx context.Context, configPath, version string, rc remoteconfig.Conf
 		VerifyTLS:      cfg.Proxmox.VerifyTLS,
 	})
 
-	sb, err := supabase.New(rc.SupabaseBaseURL, rc.SupabasePublishableKey, rc.SupabaseRealtimeURL, cfg.Supabase.RefreshToken, persistRefreshTo(configPath))
-	if err != nil {
-		return fmt.Errorf("build supabase client: %w", err)
+	// Webhook event-detection (#1512). Wired only when at least one
+	// destination is configured — no Differ, no tasks-watcher ticker,
+	// no dispatch overhead for users who do not use the feature. When
+	// these are nil the poll loop skips event-detection entirely.
+	var differ *eventdetect.Differ
+	var webhookDispatcher *webhook.Dispatcher
+	if len(cfg.Webhooks) > 0 {
+		differ = eventdetect.NewDiffer()
+		webhookDispatcher = webhook.New(cfg.Webhooks, version)
 	}
 
-	// Fail fast: bad Proxmox creds or bad Supabase session should exit
-	// before we start polling.
+	// Fail fast on bad Proxmox creds before we start polling — this
+	// check runs in every mode.
 	if _, err := pve.Version(ctx); err != nil {
 		return fmt.Errorf("proxmox version check: %w", err)
 	}
-	if err := sb.Ping(ctx); err != nil {
-		return fmt.Errorf("supabase initial auth: %w", err)
+
+	// Supabase is skipped entirely in stand-alone mode (#1512): the
+	// agent then talks only to Proxmox and the configured webhook
+	// targets, never to the Cloud backend.
+	var sb *supabase.Client
+	if mode != config.ModeStandalone {
+		sb, err = supabase.New(rc.SupabaseBaseURL, rc.SupabasePublishableKey, rc.SupabaseRealtimeURL, cfg.Supabase.RefreshToken, persistRefreshTo(configPath))
+		if err != nil {
+			return fmt.Errorf("build supabase client: %w", err)
+		}
+		if err := sb.Ping(ctx); err != nil {
+			return fmt.Errorf("supabase initial auth: %w", err)
+		}
 	}
-	slog.Info("agent started", "version", version, "cluster_id", cfg.Supabase.ClusterID, "proxmox", cfg.Proxmox.APIURL)
+	slog.Info("agent started", "mode", mode.String(), "version", version, "cluster_id", cfg.Supabase.ClusterID, "proxmox", cfg.Proxmox.APIURL)
+
+	// vzdump backup-failure watcher on its own 60s ticker. Started only
+	// when webhooks are configured; shares the dispatcher with the
+	// snapshot-loop differ.
+	if webhookDispatcher != nil {
+		go runTasksWatcher(ctx, eventdetect.NewTasksWatcher(pve), webhookDispatcher)
+	}
 
 	interval := defaultPollInterval
 	if cfg.Agent.PollIntervalSeconds > 0 {
 		interval = time.Duration(cfg.Agent.PollIntervalSeconds) * time.Second
 	}
 
+	// The Supabase-coupled pipelines below — keypair auto-heal, command
+	// dispatch, read-RPC — are skipped in stand-alone mode (#1512).
+	if mode != config.ModeStandalone {
+		if err := startSupabasePipelines(ctx, cfg, configPath, pve, sb, heartbeatPath); err != nil {
+			return err
+		}
+	}
+
+	// First push happens immediately so the cluster has a snapshot
+	// right after boot without waiting a full tick.
+	pushOnce(ctx, pve, sb, cfg.Supabase.ClusterID, heartbeatPath, differ, webhookDispatcher)
+
+	ticker := time.NewTicker(interval)
+	defer ticker.Stop()
+
+	for {
+		select {
+		case <-ctx.Done():
+			slog.Info("agent stopping", "reason", ctx.Err())
+			return nil
+		case <-ticker.C:
+			if err := pushOnce(ctx, pve, sb, cfg.Supabase.ClusterID, heartbeatPath, differ, webhookDispatcher); err != nil {
+				if errors.Is(err, supabase.ErrRefreshRevoked) {
+					return err
+				}
+			}
+		}
+	}
+}
+
+// startSupabasePipelines runs the Cloud-coupled background work: HPKE
+// keypair auto-heal, the command-dispatch subscription, and the
+// read-RPC subscription. It is never called in stand-alone mode. A
+// setup error is fatal — same contract as before this code was
+// extracted from Start: the caller propagates it and the agent exits.
+func startSupabasePipelines(ctx context.Context, cfg config.File, configPath string, pve *proxmox.Client, sb *supabase.Client, heartbeatPath string) error {
 	// === HPKE keypair auto-heal ===
 	// Pre-#1476 installs (and any config that lost its private_key) need
 	// a keypair before the dispatcher can decrypt LXC create-passwords.
@@ -162,26 +229,7 @@ func Start(ctx context.Context, configPath, version string, rc remoteconfig.Conf
 		}
 	}()
 
-	// First push happens immediately so the cluster has a snapshot
-	// right after boot without waiting a full tick.
-	pushOnce(ctx, pve, sb, cfg.Supabase.ClusterID, heartbeatPath)
-
-	ticker := time.NewTicker(interval)
-	defer ticker.Stop()
-
-	for {
-		select {
-		case <-ctx.Done():
-			slog.Info("agent stopping", "reason", ctx.Err())
-			return nil
-		case <-ticker.C:
-			if err := pushOnce(ctx, pve, sb, cfg.Supabase.ClusterID, heartbeatPath); err != nil {
-				if errors.Is(err, supabase.ErrRefreshRevoked) {
-					return err
-				}
-			}
-		}
-	}
+	return nil
 }
 
 func handleCommand(ctx context.Context, d *commands.Dispatcher, pve *proxmox.Client, sb *supabase.Client, clusterID, heartbeatPath string, cmd supabase.Command) {
@@ -196,8 +244,39 @@ func handleCommand(ctx context.Context, d *commands.Dispatcher, pve *proxmox.Cli
 	// On timeout we push anyway (UX degradation to the routine 30s
 	// tick, no correctness issue).
 	waitForClusterStateMatch(ctx, pve, cmd)
-	if err := pushOnce(ctx, pve, sb, clusterID, heartbeatPath); err != nil {
+	// nil differ/dispatcher: event-detection runs only from the main
+	// poll loop. The Differ is not goroutine-safe, and this push is for
+	// a user-initiated action that must not surface as a crash event.
+	if err := pushOnce(ctx, pve, sb, clusterID, heartbeatPath, nil, nil); err != nil {
 		slog.Warn("post-action snapshot push failed", "id", cmd.ID, "err", err)
+	}
+}
+
+// runTasksWatcher polls vzdump task results on tasksWatchInterval and
+// dispatches any backup.failed events. The first poll establishes the
+// baseline and emits nothing. Exits on ctx cancellation.
+func runTasksWatcher(ctx context.Context, tw *eventdetect.TasksWatcher, dispatcher *webhook.Dispatcher) {
+	dispatchTasks := func() {
+		events, err := tw.Poll(ctx)
+		if err != nil {
+			slog.Warn("tasks-watcher poll failed", "err", err)
+			return
+		}
+		for _, ev := range events {
+			dispatcher.Dispatch(ctx, ev)
+		}
+	}
+	dispatchTasks() // baseline poll
+
+	ticker := time.NewTicker(tasksWatchInterval)
+	defer ticker.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-ticker.C:
+			dispatchTasks()
+		}
 	}
 }
 
@@ -256,7 +335,7 @@ func handleReadCommand(ctx context.Context, d *commands.ReadDispatcher, cmd supa
 	}
 }
 
-func pushOnce(ctx context.Context, pve *proxmox.Client, sb *supabase.Client, clusterID, heartbeatPath string) error {
+func pushOnce(ctx context.Context, pve *proxmox.Client, sb *supabase.Client, clusterID, heartbeatPath string, differ *eventdetect.Differ, dispatcher *webhook.Dispatcher) error {
 	touchHeartbeat(heartbeatPath)
 	fetchStart := time.Now()
 	resources, err := pve.ClusterResources(ctx)
@@ -270,6 +349,28 @@ func pushOnce(ctx context.Context, pve *proxmox.Client, sb *supabase.Client, clu
 		"bytes", len(resources),
 		"nodes", nodes, "qemu", qemu, "lxc", lxc, "storage", storage,
 		"duration_ms", fetchDuration.Milliseconds())
+
+	// Webhook event-detection (#1512). differ/dispatcher are nil when no
+	// webhooks are configured or when called from handleCommand. Diff
+	// failure is logged and ignored — it must never block the snapshot
+	// push. NB: a stop done outside the app (PVE web UI / CLI) surfaces
+	// as vm.stopped; v1 cannot tell that from a crash (see
+	// eventdetect/differ.go).
+	if differ != nil && dispatcher != nil {
+		if events, derr := differ.Diff(resources); derr != nil {
+			slog.Warn("event-diff failed", "err", derr)
+		} else {
+			for _, ev := range events {
+				dispatcher.Dispatch(ctx, ev)
+			}
+		}
+	}
+
+	// sb is nil in stand-alone mode (#1512): no Cloud account, so the
+	// snapshot is detected-on for webhooks above but never pushed.
+	if sb == nil {
+		return nil
+	}
 	if err := sb.PushSnapshot(ctx, clusterID, resources); err != nil {
 		slog.Error("push snapshot failed", "err", err)
 		return err
@@ -321,16 +422,27 @@ func countSnapshotEntries(resources []byte) (nodes, qemu, lxc, storage int) {
 	return
 }
 
-func validate(cfg config.File) error {
-	if cfg.Supabase.ClusterID == "" || cfg.Supabase.RefreshToken == "" {
-		return fmt.Errorf("supabase section incomplete (run --register first)")
+// validateConfig checks the loaded config and returns the operating
+// mode. ValidateMode replaces the old hard Supabase-presence gate: a
+// config with only proxmox: + webhooks: is valid (#1512, stand-alone
+// mode). Proxmox credentials are required in every mode.
+func validateConfig(cfg config.File) (config.Mode, error) {
+	mode, err := cfg.ValidateMode()
+	if err != nil {
+		return 0, err
+	}
+	if err := cfg.ValidateWebhooks(); err != nil {
+		return 0, err
 	}
 	pvCfg := proxmox.Config{
 		APIURL:         cfg.Proxmox.APIURL,
 		APITokenID:     cfg.Proxmox.APITokenID,
 		APITokenSecret: cfg.Proxmox.APITokenSecret,
 	}
-	return pvCfg.Valid()
+	if err := pvCfg.Valid(); err != nil {
+		return 0, err
+	}
+	return mode, nil
 }
 
 // persistRefreshTo returns a PersistRefreshFunc that atomically rewrites

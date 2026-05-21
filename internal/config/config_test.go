@@ -226,3 +226,174 @@ func TestSave_WritesInlineComments(t *testing.T) {
 		}
 	}
 }
+
+// --- Webhook config validation (#1512) ---
+
+// Verified parseable against shoutrrr v0.8.0 via shoutrrr.CreateSender —
+// see the example URLs in pkg/services/*/...test.go of that release.
+const (
+	validSlackURL    = "slack://hook:AAAAAAAAA-BBBBBBBBB-123456789123456789123456@webhook"
+	validTeamsURL    = "teams://11111111-4444-4444-8444-cccccccccccc@22222222-4444-4444-8444-cccccccccccc/33333333012222222222333333333344/44444444-4444-4444-8444-cccccccccccc"
+	validPushoverURL = "pushover://shoutrrr:apptokenapptokenapptokenappt0@usertokenusertokenusertokenusr0"
+	validNtfyURL     = "ntfy://ntfy.sh/proxmox-test"
+	validOpsgenieURL = "opsgenie://api.opsgenie.com/eb243592-faa2-4ba2-a551q-1afdf565c889"
+)
+
+func TestWebhookConfig_AcceptsHTTPSGeneric(t *testing.T) {
+	w := Webhook{URL: "https://apprise.local/notify/proxmox", Events: []string{"node.offline"}}
+	if err := w.Valid(); err != nil {
+		t.Fatalf("https generic URL rejected: %v", err)
+	}
+}
+
+func TestWebhookConfig_AcceptsHTTPOnLocalhost(t *testing.T) {
+	for _, u := range []string{
+		"http://localhost:8000/notify",
+		"http://127.0.0.1/notify",
+		"http://192.168.1.50:8080/notify",
+	} {
+		w := Webhook{URL: u, Events: []string{"node.offline"}}
+		if err := w.Valid(); err != nil {
+			t.Errorf("plaintext http on local host %q rejected: %v", u, err)
+		}
+	}
+}
+
+func TestWebhookConfig_RejectsHTTPOnPublicHost(t *testing.T) {
+	w := Webhook{URL: "http://example.com/notify", Events: []string{"node.offline"}}
+	if err := w.Valid(); err == nil {
+		t.Fatal("expected plaintext http:// on a public host to be rejected")
+	}
+}
+
+func TestWebhookConfig_AcceptsValidShoutrrrURL_Slack(t *testing.T) {
+	w := Webhook{URL: validSlackURL, Events: []string{"node.offline"}}
+	if err := w.Valid(); err != nil {
+		t.Fatalf("valid slack URL rejected: %v", err)
+	}
+}
+
+func TestWebhookConfig_AcceptsValidShoutrrrURL_Teams(t *testing.T) {
+	w := Webhook{URL: validTeamsURL, Events: []string{"node.offline"}}
+	if err := w.Valid(); err != nil {
+		t.Fatalf("valid teams URL rejected: %v", err)
+	}
+}
+
+func TestWebhookConfig_AcceptsValidShoutrrrURL_Pushover(t *testing.T) {
+	w := Webhook{URL: validPushoverURL, Events: []string{"node.offline"}}
+	if err := w.Valid(); err != nil {
+		t.Fatalf("valid pushover URL rejected: %v", err)
+	}
+}
+
+func TestWebhookConfig_AcceptsValidShoutrrrURL_Ntfy(t *testing.T) {
+	w := Webhook{URL: validNtfyURL, Events: []string{"node.offline"}}
+	if err := w.Valid(); err != nil {
+		t.Fatalf("valid ntfy URL rejected: %v", err)
+	}
+}
+
+func TestWebhookConfig_AcceptsValidShoutrrrURL_Opsgenie(t *testing.T) {
+	w := Webhook{URL: validOpsgenieURL, Events: []string{"node.offline"}}
+	if err := w.Valid(); err != nil {
+		t.Fatalf("valid opsgenie URL rejected: %v", err)
+	}
+}
+
+func TestWebhookConfig_RejectsInvalidShoutrrrURL(t *testing.T) {
+	for _, u := range []string{
+		"slack://invalid",         // known scheme, malformed token
+		"notarealscheme://target", // unknown scheme
+		"justastring",             // no scheme at all
+	} {
+		w := Webhook{URL: u, Events: []string{"node.offline"}}
+		if err := w.Valid(); err == nil {
+			t.Errorf("expected %q to be rejected", u)
+		}
+	}
+}
+
+func TestWebhookConfig_RejectsEmptyEvents(t *testing.T) {
+	w := Webhook{URL: validSlackURL, Events: nil}
+	if err := w.Valid(); err == nil {
+		t.Fatal("expected empty events list to be rejected")
+	}
+}
+
+func TestWebhookConfig_RejectsUnknownEventName(t *testing.T) {
+	w := Webhook{URL: validSlackURL, Events: []string{"node.offline", "disk.full"}}
+	if err := w.Valid(); err == nil {
+		t.Fatal("expected unknown event name to be rejected")
+	}
+}
+
+func TestWebhookConfig_StringMasksSecretsButShowsSchemeAndHost(t *testing.T) {
+	w := Webhook{
+		URL:    "slack://hook:SUPER-SECRET-TOKEN-VALUE@webhook",
+		Events: []string{"node.offline"},
+	}
+	rendered := w.String()
+	if strings.Contains(rendered, "SUPER-SECRET-TOKEN-VALUE") {
+		t.Fatalf("webhook URL secret leaked in String(): %s", rendered)
+	}
+	if !strings.Contains(rendered, "[REDACTED]") {
+		t.Fatalf("expected [REDACTED] marker, got: %s", rendered)
+	}
+	if !strings.Contains(rendered, "slack://") || !strings.Contains(rendered, "webhook") {
+		t.Fatalf("expected scheme and host to survive redaction, got: %s", rendered)
+	}
+}
+
+// --- Operating-mode derivation (#1512, stand-alone mode) ---
+
+func enrolledSupabase() SupabaseConfig {
+	return SupabaseConfig{ClusterID: "cluster-uuid", RefreshToken: "refresh-token"}
+}
+
+func TestValidateMode_FullEnrolled(t *testing.T) {
+	f := File{
+		Supabase: enrolledSupabase(),
+		Webhooks: []Webhook{{URL: validSlackURL, Events: []string{"node.offline"}}},
+	}
+	mode, err := f.ValidateMode()
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if mode != ModeFullEnrolled {
+		t.Errorf("got mode %v, want ModeFullEnrolled", mode)
+	}
+}
+
+func TestValidateMode_CloudOnly(t *testing.T) {
+	f := File{Supabase: enrolledSupabase()}
+	mode, err := f.ValidateMode()
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if mode != ModeCloudOnly {
+		t.Errorf("got mode %v, want ModeCloudOnly", mode)
+	}
+}
+
+func TestValidateMode_Standalone(t *testing.T) {
+	f := File{Webhooks: []Webhook{{URL: validSlackURL, Events: []string{"node.offline"}}}}
+	mode, err := f.ValidateMode()
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if mode != ModeStandalone {
+		t.Errorf("got mode %v, want ModeStandalone", mode)
+	}
+}
+
+func TestValidateMode_NeitherFails(t *testing.T) {
+	_, err := File{}.ValidateMode()
+	if err == nil {
+		t.Fatal("expected an error when neither Supabase nor webhooks are configured")
+	}
+	msg := err.Error()
+	if !strings.Contains(msg, "--register") || !strings.Contains(msg, "webhook") {
+		t.Errorf("error should mention both --register and webhooks, got: %s", msg)
+	}
+}

@@ -83,6 +83,20 @@ func (c *Client) ClusterResources(ctx context.Context) (json.RawMessage, error) 
 	return wrapper.Data, nil
 }
 
+// ClusterTasks returns the decoded `data` array from
+// /api2/json/cluster/tasks filtered to vzdump tasks — the backup-result
+// feed for the event watcher. Requires Sys.Audit on the API token
+// (PVEAuditor or broader); a minimally-scoped token returns 403.
+func (c *Client) ClusterTasks(ctx context.Context) (json.RawMessage, error) {
+	var wrapper struct {
+		Data json.RawMessage `json:"data"`
+	}
+	if err := c.getJSON(ctx, "/api2/json/cluster/tasks?typefilter=vzdump", &wrapper); err != nil {
+		return nil, fmt.Errorf("proxmox cluster/tasks: %w", err)
+	}
+	return wrapper.Data, nil
+}
+
 // GetRaw performs a generic GET against any Proxmox path and returns
 // the full response body. Used by the read-RPC dispatcher; all path
 // validation happens there (whitelist), not here — this function is a
