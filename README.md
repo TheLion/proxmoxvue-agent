@@ -89,6 +89,13 @@ a `docker-compose.yml` example.
   metrics
 - Listens for VM/LXC commands (start, stop, reboot, snapshot, create,
   delete) and executes them against the Proxmox REST API
+- Optionally sends event notifications (node offline, backup failed,
+  VM down) to Slack, Teams, OpsGenie, Discord, Pushover, ntfy and any
+  generic webhook (Apprise, PagerDuty incoming, n8n, …) — see
+  [docs/INSTALL.md → Notifications](docs/INSTALL.md#notifications-optional).
+  This works **with or without** a Cloud account: configure only
+  `proxmox:` + `webhooks:` and the agent runs as a stand-alone
+  notification daemon.
 - Fetches a small startup-config from `https://proxmoxvue.app/config/v1.json`
   (Supabase URL + publishable key, refreshed every 6 h, cached locally so
   offline starts work). This lets us rotate the backend without shipping
