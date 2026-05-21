@@ -15,13 +15,19 @@ import (
 
 	"github.com/TheLion/proxmoxvue-agent/internal/commands"
 	"github.com/TheLion/proxmoxvue-agent/internal/config"
+	"github.com/TheLion/proxmoxvue-agent/internal/eventdetect"
 	"github.com/TheLion/proxmoxvue-agent/internal/keysync"
 	"github.com/TheLion/proxmoxvue-agent/internal/proxmox"
 	"github.com/TheLion/proxmoxvue-agent/internal/remoteconfig"
 	"github.com/TheLion/proxmoxvue-agent/internal/supabase"
+	"github.com/TheLion/proxmoxvue-agent/internal/webhook"
 )
 
 const defaultPollInterval = 30 * time.Second
+
+// tasksWatchInterval is the cadence of the vzdump backup-failure poll.
+// It runs on its own ticker, separate from the snapshot push loop.
+const tasksWatchInterval = 60 * time.Second
 
 // Start runs until ctx is cancelled. Returns ErrRefreshRevoked if the
 // Supabase session was revoked — caller should exit with a distinct
@@ -57,6 +63,17 @@ func Start(ctx context.Context, configPath, version string, rc remoteconfig.Conf
 		VerifyTLS:      cfg.Proxmox.VerifyTLS,
 	})
 
+	// Webhook event-detection (#1512). Wired only when at least one
+	// destination is configured — no Differ, no tasks-watcher ticker,
+	// no dispatch overhead for users who do not use the feature. When
+	// these are nil the poll loop skips event-detection entirely.
+	var differ *eventdetect.Differ
+	var webhookDispatcher *webhook.Dispatcher
+	if len(cfg.Webhooks) > 0 {
+		differ = eventdetect.NewDiffer()
+		webhookDispatcher = webhook.New(cfg.Webhooks, version)
+	}
+
 	sb, err := supabase.New(rc.SupabaseBaseURL, rc.SupabasePublishableKey, rc.SupabaseRealtimeURL, cfg.Supabase.RefreshToken, persistRefreshTo(configPath))
 	if err != nil {
 		return fmt.Errorf("build supabase client: %w", err)
@@ -71,6 +88,13 @@ func Start(ctx context.Context, configPath, version string, rc remoteconfig.Conf
 		return fmt.Errorf("supabase initial auth: %w", err)
 	}
 	slog.Info("agent started", "version", version, "cluster_id", cfg.Supabase.ClusterID, "proxmox", cfg.Proxmox.APIURL)
+
+	// vzdump backup-failure watcher on its own 60s ticker. Started only
+	// when webhooks are configured; shares the dispatcher with the
+	// snapshot-loop differ.
+	if webhookDispatcher != nil {
+		go runTasksWatcher(ctx, eventdetect.NewTasksWatcher(pve), webhookDispatcher)
+	}
 
 	interval := defaultPollInterval
 	if cfg.Agent.PollIntervalSeconds > 0 {
@@ -164,7 +188,7 @@ func Start(ctx context.Context, configPath, version string, rc remoteconfig.Conf
 
 	// First push happens immediately so the cluster has a snapshot
 	// right after boot without waiting a full tick.
-	pushOnce(ctx, pve, sb, cfg.Supabase.ClusterID, heartbeatPath)
+	pushOnce(ctx, pve, sb, cfg.Supabase.ClusterID, heartbeatPath, differ, webhookDispatcher)
 
 	ticker := time.NewTicker(interval)
 	defer ticker.Stop()
@@ -175,7 +199,7 @@ func Start(ctx context.Context, configPath, version string, rc remoteconfig.Conf
 			slog.Info("agent stopping", "reason", ctx.Err())
 			return nil
 		case <-ticker.C:
-			if err := pushOnce(ctx, pve, sb, cfg.Supabase.ClusterID, heartbeatPath); err != nil {
+			if err := pushOnce(ctx, pve, sb, cfg.Supabase.ClusterID, heartbeatPath, differ, webhookDispatcher); err != nil {
 				if errors.Is(err, supabase.ErrRefreshRevoked) {
 					return err
 				}
@@ -196,8 +220,39 @@ func handleCommand(ctx context.Context, d *commands.Dispatcher, pve *proxmox.Cli
 	// On timeout we push anyway (UX degradation to the routine 30s
 	// tick, no correctness issue).
 	waitForClusterStateMatch(ctx, pve, cmd)
-	if err := pushOnce(ctx, pve, sb, clusterID, heartbeatPath); err != nil {
+	// nil differ/dispatcher: event-detection runs only from the main
+	// poll loop. The Differ is not goroutine-safe, and this push is for
+	// a user-initiated action that must not surface as a crash event.
+	if err := pushOnce(ctx, pve, sb, clusterID, heartbeatPath, nil, nil); err != nil {
 		slog.Warn("post-action snapshot push failed", "id", cmd.ID, "err", err)
+	}
+}
+
+// runTasksWatcher polls vzdump task results on tasksWatchInterval and
+// dispatches any backup.failed events. The first poll establishes the
+// baseline and emits nothing. Exits on ctx cancellation.
+func runTasksWatcher(ctx context.Context, tw *eventdetect.TasksWatcher, dispatcher *webhook.Dispatcher) {
+	dispatchTasks := func() {
+		events, err := tw.Poll(ctx)
+		if err != nil {
+			slog.Warn("tasks-watcher poll failed", "err", err)
+			return
+		}
+		for _, ev := range events {
+			dispatcher.Dispatch(ctx, ev)
+		}
+	}
+	dispatchTasks() // baseline poll
+
+	ticker := time.NewTicker(tasksWatchInterval)
+	defer ticker.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-ticker.C:
+			dispatchTasks()
+		}
 	}
 }
 
@@ -256,7 +311,7 @@ func handleReadCommand(ctx context.Context, d *commands.ReadDispatcher, cmd supa
 	}
 }
 
-func pushOnce(ctx context.Context, pve *proxmox.Client, sb *supabase.Client, clusterID, heartbeatPath string) error {
+func pushOnce(ctx context.Context, pve *proxmox.Client, sb *supabase.Client, clusterID, heartbeatPath string, differ *eventdetect.Differ, dispatcher *webhook.Dispatcher) error {
 	touchHeartbeat(heartbeatPath)
 	fetchStart := time.Now()
 	resources, err := pve.ClusterResources(ctx)
@@ -270,6 +325,23 @@ func pushOnce(ctx context.Context, pve *proxmox.Client, sb *supabase.Client, clu
 		"bytes", len(resources),
 		"nodes", nodes, "qemu", qemu, "lxc", lxc, "storage", storage,
 		"duration_ms", fetchDuration.Milliseconds())
+
+	// Webhook event-detection (#1512). differ/dispatcher are nil when no
+	// webhooks are configured or when called from handleCommand. Diff
+	// failure is logged and ignored — it must never block the snapshot
+	// push. NB: a stop done outside the app (PVE web UI / CLI) surfaces
+	// as vm.stopped; v1 cannot tell that from a crash (see
+	// eventdetect/differ.go).
+	if differ != nil && dispatcher != nil {
+		if events, derr := differ.Diff(resources); derr != nil {
+			slog.Warn("event-diff failed", "err", derr)
+		} else {
+			for _, ev := range events {
+				dispatcher.Dispatch(ctx, ev)
+			}
+		}
+	}
+
 	if err := sb.PushSnapshot(ctx, clusterID, resources); err != nil {
 		slog.Error("push snapshot failed", "err", err)
 		return err
