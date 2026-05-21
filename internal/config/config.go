@@ -144,6 +144,51 @@ func (f File) ValidateWebhooks() error {
 	return nil
 }
 
+// Mode is the agent's operating mode, derived from which sections of
+// config.yml are populated (#1512).
+type Mode int
+
+const (
+	// ModeFullEnrolled: Supabase enrollment + webhooks both present.
+	ModeFullEnrolled Mode = iota + 1
+	// ModeCloudOnly: Supabase enrollment only — the historical default.
+	ModeCloudOnly
+	// ModeStandalone: webhooks only, no Cloud account. The agent talks
+	// solely to Proxmox and the webhook targets.
+	ModeStandalone
+)
+
+func (m Mode) String() string {
+	switch m {
+	case ModeFullEnrolled:
+		return "full-enrolled"
+	case ModeCloudOnly:
+		return "cloud-only"
+	case ModeStandalone:
+		return "standalone"
+	default:
+		return "unknown"
+	}
+}
+
+// ValidateMode derives the operating mode. Either Supabase is enrolled
+// (cluster_id + refresh_token, the fields --register writes) OR at
+// least one webhook is configured — one of the two is required.
+func (f File) ValidateMode() (Mode, error) {
+	hasSupabase := f.Supabase.ClusterID != "" && f.Supabase.RefreshToken != ""
+	hasWebhooks := len(f.Webhooks) > 0
+	switch {
+	case hasSupabase && hasWebhooks:
+		return ModeFullEnrolled, nil
+	case hasSupabase:
+		return ModeCloudOnly, nil
+	case hasWebhooks:
+		return ModeStandalone, nil
+	default:
+		return 0, fmt.Errorf("config requires either Supabase enrollment (run --register) or at least one webhook destination")
+	}
+}
+
 type SupabaseConfig struct {
 	ClusterID    string `yaml:"cluster_id"`
 	RefreshToken string `yaml:"refresh_token"`

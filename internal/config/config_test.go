@@ -344,3 +344,56 @@ func TestWebhookConfig_StringMasksSecretsButShowsSchemeAndHost(t *testing.T) {
 		t.Fatalf("expected scheme and host to survive redaction, got: %s", rendered)
 	}
 }
+
+// --- Operating-mode derivation (#1512, stand-alone mode) ---
+
+func enrolledSupabase() SupabaseConfig {
+	return SupabaseConfig{ClusterID: "cluster-uuid", RefreshToken: "refresh-token"}
+}
+
+func TestValidateMode_FullEnrolled(t *testing.T) {
+	f := File{
+		Supabase: enrolledSupabase(),
+		Webhooks: []Webhook{{URL: validSlackURL, Events: []string{"node.offline"}}},
+	}
+	mode, err := f.ValidateMode()
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if mode != ModeFullEnrolled {
+		t.Errorf("got mode %v, want ModeFullEnrolled", mode)
+	}
+}
+
+func TestValidateMode_CloudOnly(t *testing.T) {
+	f := File{Supabase: enrolledSupabase()}
+	mode, err := f.ValidateMode()
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if mode != ModeCloudOnly {
+		t.Errorf("got mode %v, want ModeCloudOnly", mode)
+	}
+}
+
+func TestValidateMode_Standalone(t *testing.T) {
+	f := File{Webhooks: []Webhook{{URL: validSlackURL, Events: []string{"node.offline"}}}}
+	mode, err := f.ValidateMode()
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if mode != ModeStandalone {
+		t.Errorf("got mode %v, want ModeStandalone", mode)
+	}
+}
+
+func TestValidateMode_NeitherFails(t *testing.T) {
+	_, err := File{}.ValidateMode()
+	if err == nil {
+		t.Fatal("expected an error when neither Supabase nor webhooks are configured")
+	}
+	msg := err.Error()
+	if !strings.Contains(msg, "--register") || !strings.Contains(msg, "webhook") {
+		t.Errorf("error should mention both --register and webhooks, got: %s", msg)
+	}
+}
