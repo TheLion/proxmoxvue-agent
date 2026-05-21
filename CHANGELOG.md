@@ -7,6 +7,24 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.2.0] - 2026-05-22
+
+### Added
+- Webhook event notifications (#1512) — the agent sends a notification
+  on cluster events (`node.offline`, `backup.failed`, `vm.stopped`) to
+  user-configured targets. Two modes, routed on the URL scheme:
+  Shoutrrr for native providers (Slack, Teams, Discord, Pushover, ntfy,
+  OpsGenie, …) and generic HTTP-POST with a JSON payload for everything
+  else (Apprise, n8n, PagerDuty incoming, …). Opt-in per event via the
+  new `webhooks:` config section; per-target throttling of one message
+  per 5 minutes. `backup.failed` reads `/cluster/tasks`, which needs
+  `Sys.Audit` on the Proxmox API token.
+- Stand-alone mode (#1512) — the agent now runs without a Cloud account
+  when only `proxmox:` + `webhooks:` are configured. Supabase
+  enrollment becomes optional, so webhook notifications are usable as a
+  stand-alone daemon. The startup log reports the active mode
+  (`full-enrolled` / `cloud-only` / `standalone`).
+
 ## [1.1.0] - 2026-05-14
 
 ### Added

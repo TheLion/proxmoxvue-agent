@@ -31,6 +31,44 @@ machine it runs on. When the agent runs off-host, the connection from
 agent to Proxmox API stays inside your LAN over HTTPS (Proxmox's
 self-signed cert by default, or a trusted cert if you've installed one).
 
+## Event notifications (webhooks)
+
+When `webhooks:` is configured the agent also runs an event-detection
+path, independent of the Supabase push. It is enabled lazily — no
+`webhooks:` means none of the machinery below is even constructed.
+
+**Detection.** Two sources feed events:
+
+- *Snapshot diff* — the main 30 s poll loop already fetches
+  `/cluster/resources`. An in-memory `Differ` compares each snapshot to
+  the previous one and emits `node.offline` (online → not-online) and
+  `vm.stopped` (running → stopped). State is per-process and not
+  persisted.
+- *Tasks watcher* — a separate 60 s ticker polls
+  `/cluster/tasks?typefilter=vzdump` and emits `backup.failed` for each
+  finished task with a non-OK status. It de-duplicates on task UPID.
+
+Both sources follow a **baseline rule**: the first poll only records
+state and emits nothing. A consequence — an event that begins before
+the agent starts, or that spans an agent restart, is lost. This is an
+accepted v1 limitation in exchange for not persisting state.
+
+`vm.stopped` does not distinguish a user-initiated stop from a crash;
+detection from `handleCommand`'s post-action push is deliberately
+skipped, but a stop performed in the Proxmox web-UI or CLI still
+surfaces as `vm.stopped`.
+
+**Dispatch.** Each event is routed by URL scheme:
+`http(s)://` → generic-mode (the agent POSTs a JSON payload itself);
+a provider scheme (`slack://`, `teams://`, …) → Shoutrrr-mode
+(`shoutrrr.Send` builds the provider payload). Delivery is
+fire-and-forget — one goroutine per (event, target), 5 s timeout, one
+retry on a network error or 5xx, no retry on 4xx. A throttle of one
+message per 5 minutes is keyed on `(target, kind, subject)` — the
+target is stored as an FNV hash so a URL secret never reaches a log
+line or error path. Throttling is **per-target**: the same event still
+reaches a second, independent destination.
+
 ## Bootstrap (remote-config)
 
 Before the data flow above kicks in, the agent fetches a small JSON
