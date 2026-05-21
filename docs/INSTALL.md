@@ -155,6 +155,12 @@ for the rationale and lookup priority.
 | `log_max_backups` | `5` | Keep this many rotated files; FIFO, oldest deleted first. |
 | `log_max_age_days` | `30` | Delete rotated files older than this many days. |
 
+### `webhooks:` — optional notification destinations
+
+A list of `{ url, events }` entries. Absent by default. See
+[Notifications (optional)](#notifications-optional) for the full
+syntax, supported providers, and the generic payload schema.
+
 After editing the file, restart the service:
 
 ```sh
@@ -170,6 +176,129 @@ sudo systemctl restart proxmoxvue-agent
 | `--register CODE` | — | One-shot enrollment. Asks for Proxmox API URL/token interactively, writes `config.yml`, exits. |
 | `--rotate-key` | — | Generates a new HPKE keypair, uploads the public half, exits. |
 | `--version` | — | Print version (set via ldflags in release builds). |
+
+## Notifications (optional)
+
+The agent can push a notification when something noteworthy happens on
+the cluster. Add a `webhooks:` section to `config.yml`; each entry has a
+`url` and an `events` list. Two delivery modes are routed automatically
+on the URL scheme:
+
+- **Shoutrrr-mode** — a provider URL such as `slack://…`, `teams://…` or
+  `pushover://…`. The agent hands the message to
+  [Shoutrrr](https://containrrr.dev/shoutrrr/), which builds the
+  provider-specific payload (Slack attachment, Teams MessageCard, …).
+- **Generic-mode** — an `https://` (or `http://`) endpoint. The agent
+  POSTs a JSON payload itself. Use this for Apprise, n8n, or the
+  incoming-webhook URL of an incident tool (PagerDuty, ServiceNow,
+  Zenduty, Squadcast).
+
+```yaml
+webhooks:
+  - url: "slack://hook:TOKEN@channel"
+    events: [node.offline, backup.failed, vm.stopped]
+  - url: "teams://group@tenant/altId/groupOwner/extra"
+    events: [node.offline, backup.failed]
+  - url: "pushover://shoutrrr:APP_TOKEN@USER_KEY"
+    events: [node.offline]
+  - url: "https://apprise.local/notify/proxmox"
+    events: [node.offline, backup.failed, vm.stopped]
+```
+
+### Supported events
+
+| Event | Fires when |
+|---|---|
+| `node.offline` | A cluster node transitions from `online` to not-online. |
+| `backup.failed` | A `vzdump` backup task finishes with a non-OK status. |
+| `vm.stopped` | A VM or LXC transitions from `running` to `stopped`. |
+
+An empty `events` list, an unknown event name, or an unparseable `url`
+fails fast at agent startup. Each `(target, event, subject)` is
+throttled to **one notification per 5 minutes** — a flapping node will
+not flood your channel.
+
+> **Baseline rule** — the first poll after an agent start never fires
+> events, even if the cluster is already in an "abnormal" state. An
+> offline event that begins before the agent starts (or spans an agent
+> restart) is not reported. This is a deliberate v1 limitation.
+
+> **Token scope** — `backup.failed` reads `/cluster/tasks`, which
+> requires **`Sys.Audit`** on the Proxmox API token (a `PVEAuditor`
+> role covers it). A minimally-scoped token with only VM power
+> management will get a 403 and silently emit no backup events;
+> `node.offline` and `vm.stopped` work with the standard token.
+
+### Shoutrrr providers
+
+Shoutrrr-mode supports: `slack`, `teams`, `discord`, `mattermost`,
+`rocketchat`, `pushover`, `ntfy`, `matrix`, `telegram`, `gotify`,
+`opsgenie`, `smtp`, `zulip`, `bark`, `join`, `pushbullet`, `ifttt`,
+`googlechat`, `generic`, `logger`. The exact URL syntax per provider is
+documented at
+[containrrr.dev/shoutrrr → Services overview](https://containrrr.dev/shoutrrr/v0.8/services/overview/).
+
+By service category:
+
+- **Team chat** — Slack, Teams, Discord, Mattermost, Rocket.Chat,
+  Google Chat (Shoutrrr-mode).
+- **Mobile push** — Pushover, Pushbullet, ntfy, Bark (Shoutrrr-mode).
+- **Incident tools** — OpsGenie natively (Shoutrrr-mode);
+  PagerDuty / ServiceNow / Zenduty / Squadcast via generic-mode against
+  their incoming-webhook URL.
+- **Notification hub** — Apprise via generic-mode.
+
+### Generic webhook payload
+
+Generic-mode POSTs `Content-Type: application/json` with this body:
+
+```json
+{
+  "kind": "node.offline",
+  "subject": "pve-01",
+  "subject_id": "pve-01",
+  "severity": "critical",
+  "message": "Node pve-01 is offline",
+  "occurred_at": "2026-05-21T14:30:00Z",
+  "detail": { "prev_status": "online" },
+  "source": "proxmoxvue-agent",
+  "version": "1.2.0"
+}
+```
+
+`severity` is `critical` for `node.offline`, `error` for
+`backup.failed`, `warning` for `vm.stopped`. These field names are a
+stable contract — Apprise / n8n workflows can rely on them.
+
+> Plaintext `http://` is rejected for a public host. It is allowed for
+> `localhost` and RFC1918 / ULA addresses, so an Apprise sidecar on the
+> same box needs no TLS.
+
+### Stand-alone notification daemon (no Cloud account)
+
+Webhooks do **not** require a ProxmoxVue Cloud account. A config with
+only `proxmox:` + `webhooks:` (no `supabase:`) starts the agent in
+**stand-alone mode**: it talks solely to your Proxmox API and your
+webhook targets — nothing leaves for our backend, no realtime channel,
+no command pipeline.
+
+```yaml
+proxmox:
+  api_url: "https://pve.local:8006"
+  api_token_id: "root@pam!proxmoxvue-agent"
+  api_token_secret: "00000000-0000-0000-0000-000000000000"
+  verify_tls: false
+webhooks:
+  - url: "slack://hook:TOKEN@channel"
+    events: [node.offline, backup.failed, vm.stopped]
+```
+
+Install it without an enrollment code: write the config above to
+`/etc/proxmoxvue-agent/config.yml` (mode `0600`), install the systemd
+unit from [`scripts/proxmoxvue-agent.service`](../scripts/proxmoxvue-agent.service),
+and start the service — there is no `--register` step. The startup log
+line shows `mode=standalone`. Adding a `supabase:` section later (via
+`--register`) upgrades the same install to the full Cloud feature set.
 
 ## Manual install
 
