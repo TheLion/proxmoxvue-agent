@@ -59,7 +59,7 @@ func (w *TasksWatcher) Poll(ctx context.Context) ([]Event, error) {
 
 	if !w.initialised {
 		for _, t := range tasks {
-			if t.UPID != "" {
+			if t.UPID != "" && t.Type == "vzdump" {
 				w.markSeen(t.UPID)
 			}
 		}
@@ -70,9 +70,9 @@ func (w *TasksWatcher) Poll(ctx context.Context) ([]Event, error) {
 	var events []Event
 	now := time.Now().UTC()
 	for _, t := range tasks {
-		// typefilter=vzdump is also passed to the API; the second check
-		// here keeps the watcher correct against a fake or a server
-		// that ignores the filter.
+		// /cluster/tasks has no server-side type filter (its schema
+		// rejects a typefilter param), so vzdump tasks are selected
+		// here, client-side.
 		if t.UPID == "" || t.Type != "vzdump" {
 			continue
 		}

@@ -44,9 +44,10 @@ path, independent of the Supabase push. It is enabled lazily — no
   the previous one and emits `node.offline` (online → not-online) and
   `vm.stopped` (running → stopped). State is per-process and not
   persisted.
-- *Tasks watcher* — a separate 60 s ticker polls
-  `/cluster/tasks?typefilter=vzdump` and emits `backup.failed` for each
-  finished task with a non-OK status. It de-duplicates on task UPID.
+- *Tasks watcher* — a separate 60 s ticker polls `/cluster/tasks` and
+  emits `backup.failed` for each finished `vzdump` task with a non-OK
+  status (vzdump tasks are filtered client-side — `/cluster/tasks` has
+  no server-side type filter). It de-duplicates on task UPID.
 
 Both sources follow a **baseline rule**: the first poll only records
 state and emits nothing. A consequence — an event that begins before
