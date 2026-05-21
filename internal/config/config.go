@@ -8,9 +8,12 @@ package config
 import (
 	"fmt"
 	"log/slog"
+	"net"
+	"net/url"
 	"os"
 	"strings"
 
+	"github.com/containrrr/shoutrrr"
 	"gopkg.in/yaml.v3"
 )
 
@@ -18,6 +21,127 @@ type File struct {
 	Supabase SupabaseConfig `yaml:"supabase"`
 	Proxmox  ProxmoxConfig  `yaml:"proxmox"`
 	Agent    AgentConfig    `yaml:"agent"`
+	Webhooks []Webhook      `yaml:"webhooks,omitempty"`
+}
+
+// Webhook is one notification destination. A second destination is just
+// a second entry in File.Webhooks — there is deliberately no Name or
+// priority field (overscoping for v1).
+type Webhook struct {
+	// URL is either a generic-mode http(s):// endpoint (agent POSTs a
+	// JSON payload) or a Shoutrrr-parseable provider URL (slack://,
+	// teams://, pushover://, ...). Mode is routed on the scheme.
+	URL string `yaml:"url"`
+	// Events is the per-webhook opt-in list. Each name must be one of
+	// the values in validWebhookEvents.
+	Events []string `yaml:"events"`
+}
+
+// validWebhookEvents is the whitelist of event names accepted in a
+// webhook's events list. It mirrors the eventdetect.Kind constants;
+// config cannot import eventdetect without an import cycle once the
+// webhook wiring lands, so the literals are duplicated here on purpose.
+var validWebhookEvents = map[string]bool{
+	"node.offline":  true,
+	"backup.failed": true,
+	"vm.stopped":    true,
+}
+
+// String renders a Webhook with the URL redacted: Shoutrrr URLs carry
+// inline secrets (tokens, user keys) in the userinfo, path, and query.
+// The scheme and host survive so operators can still tell which target
+// a log line refers to. Matches the redaction pattern of the other
+// credential-bearing String() methods in this file.
+func (w Webhook) String() string {
+	return fmt.Sprintf("{URL:%s Events:%v}", redactWebhookURL(w.URL), w.Events)
+}
+
+// redactWebhookURL keeps scheme + host, replaces userinfo with
+// [REDACTED], and collapses any path to /[REDACTED]. An unparseable URL
+// collapses to the bare [REDACTED] marker.
+func redactWebhookURL(raw string) string {
+	u, err := url.Parse(raw)
+	if err != nil || u.Scheme == "" {
+		return "[REDACTED]"
+	}
+	var b strings.Builder
+	b.WriteString(u.Scheme)
+	b.WriteString("://")
+	if u.User != nil {
+		b.WriteString("[REDACTED]@")
+	}
+	if u.Host != "" {
+		b.WriteString(u.Host)
+	} else {
+		b.WriteString("[REDACTED]")
+	}
+	if u.Path != "" && u.Path != "/" {
+		b.WriteString("/[REDACTED]")
+	}
+	return b.String()
+}
+
+// Valid checks one webhook entry. Rules:
+//   - events must be non-empty and every name must be in the whitelist
+//   - http(s):// URLs are generic-mode; plaintext http:// is rejected
+//     unless the host is loopback or an RFC1918/ULA address (operators
+//     running an Apprise sidecar on localhost should not need TLS)
+//   - any other scheme is treated as Shoutrrr-mode and validated with a
+//     dry-run shoutrrr.CreateSender, which performs the provider-specific
+//     syntax check (e.g. pushover:// without a user key fails here)
+func (w Webhook) Valid() error {
+	redacted := redactWebhookURL(w.URL)
+	if len(w.Events) == 0 {
+		return fmt.Errorf("webhook %s: events list is empty", redacted)
+	}
+	for _, e := range w.Events {
+		if !validWebhookEvents[e] {
+			return fmt.Errorf("webhook %s: unknown event %q (valid: node.offline, backup.failed, vm.stopped)", redacted, e)
+		}
+	}
+	u, err := url.Parse(w.URL)
+	if err != nil {
+		return fmt.Errorf("webhook %s: unparseable url: %w", redacted, err)
+	}
+	switch u.Scheme {
+	case "":
+		return fmt.Errorf("webhook %s: url has no scheme", redacted)
+	case "http", "https":
+		if u.Scheme == "http" && !isLocalHostname(u.Hostname()) {
+			return fmt.Errorf("webhook %s: plaintext http:// is only allowed on localhost/RFC1918 hosts — use https://", redacted)
+		}
+		return nil
+	default:
+		if _, err := shoutrrr.CreateSender(w.URL); err != nil {
+			return fmt.Errorf("webhook %s: invalid notification url: %w", redacted, err)
+		}
+		return nil
+	}
+}
+
+// isLocalHostname reports whether host is "localhost" or a loopback /
+// RFC1918 / RFC4193 IP literal — the allowlist for plaintext http://.
+func isLocalHostname(host string) bool {
+	if strings.EqualFold(host, "localhost") {
+		return true
+	}
+	ip := net.ParseIP(host)
+	if ip == nil {
+		return false
+	}
+	return ip.IsLoopback() || ip.IsPrivate()
+}
+
+// ValidateWebhooks runs Valid() on every configured webhook. The first
+// failing entry aborts startup — a misconfigured destination is a
+// fail-fast condition, not a silently dropped notification.
+func (f File) ValidateWebhooks() error {
+	for i, w := range f.Webhooks {
+		if err := w.Valid(); err != nil {
+			return fmt.Errorf("webhooks[%d]: %w", i, err)
+		}
+	}
+	return nil
 }
 
 type SupabaseConfig struct {
@@ -230,6 +354,7 @@ var fieldHeadComments = map[string]string{
 	"agent.log_max_size_mb":       "Rotate the active file once it reaches this many MB (default 10).",
 	"agent.log_max_backups":       "Keep this many rotated files; FIFO, oldest deleted first (default 5).",
 	"agent.log_max_age_days":      "Delete rotated files older than this many days (default 30).",
+	"webhooks":                    "Optional notification destinations. Each entry: a url + an events list.",
 }
 
 // annotateComments walks a yaml mapping tree and attaches HeadComments from
