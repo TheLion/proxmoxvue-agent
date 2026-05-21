@@ -54,10 +54,14 @@ state and emits nothing. A consequence — an event that begins before
 the agent starts, or that spans an agent restart, is lost. This is an
 accepted v1 limitation in exchange for not persisting state.
 
-`vm.stopped` does not distinguish a user-initiated stop from a crash;
-detection from `handleCommand`'s post-action push is deliberately
-skipped, but a stop performed in the Proxmox web-UI or CLI still
-surfaces as `vm.stopped`.
+`vm.stopped` fires on the state transition alone — it cannot tell
+*how* or *by whom* a guest was stopped. A graceful shutdown, a hard
+stop, and a crash all look identical, and a stop issued from the
+ProxmoxVue app, the Proxmox web-UI, or the CLI all surface the same
+`vm.stopped`. (The post-action push in `handleCommand` skips the
+Differ, but that only avoids a data race on the non-goroutine-safe
+Differ and a duplicate detection — the next regular poll catches the
+transition regardless. It does not suppress app-initiated stops.)
 
 **Dispatch.** Each event is routed by URL scheme:
 `http(s)://` → generic-mode (the agent POSTs a JSON payload itself);
