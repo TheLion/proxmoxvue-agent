@@ -7,6 +7,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.2.1] - 2026-05-22
+
+### Fixed
+- `backup.failed` webhook events did not fire: the agent requested
+  `/cluster/tasks?typefilter=vzdump`, but that endpoint's schema
+  rejects a `typefilter` parameter (Proxmox returns HTTP 400). The
+  agent now requests `/cluster/tasks` without parameters and filters
+  to `vzdump` tasks client-side. `node.offline` and `vm.stopped` were
+  not affected.
+
 ## [1.2.0] - 2026-05-22
 
 ### Added
