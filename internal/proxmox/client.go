@@ -84,14 +84,18 @@ func (c *Client) ClusterResources(ctx context.Context) (json.RawMessage, error) 
 }
 
 // ClusterTasks returns the decoded `data` array from
-// /api2/json/cluster/tasks filtered to vzdump tasks — the backup-result
-// feed for the event watcher. Requires Sys.Audit on the API token
+// /api2/json/cluster/tasks — the recent cluster-wide task feed used by
+// the backup-failure watcher. Requires Sys.Audit on the API token
 // (PVEAuditor or broader); a minimally-scoped token returns 403.
+//
+// Note: unlike the per-node /nodes/{node}/tasks endpoint, /cluster/tasks
+// has a strict schema that rejects a `typefilter` query parameter
+// (HTTP 400). The watcher therefore filters to vzdump tasks client-side.
 func (c *Client) ClusterTasks(ctx context.Context) (json.RawMessage, error) {
 	var wrapper struct {
 		Data json.RawMessage `json:"data"`
 	}
-	if err := c.getJSON(ctx, "/api2/json/cluster/tasks?typefilter=vzdump", &wrapper); err != nil {
+	if err := c.getJSON(ctx, "/api2/json/cluster/tasks", &wrapper); err != nil {
 		return nil, fmt.Errorf("proxmox cluster/tasks: %w", err)
 	}
 	return wrapper.Data, nil
