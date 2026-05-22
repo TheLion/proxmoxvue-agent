@@ -2,6 +2,7 @@ package config
 
 import (
 	"fmt"
+	"log/slog"
 	"os"
 	"path/filepath"
 	"strings"
@@ -200,7 +201,9 @@ func TestSave_WritesInlineComments(t *testing.T) {
 		{"Cluster UUID issued by the backend", "cluster_id:"},
 		{"Long-lived refresh token", "refresh_token:"},
 		{"Tick frequency for the snapshot push loop", "poll_interval_seconds:"},
-		{"debug | info | warn | error", "log_level:"},
+		{"Legacy single log level", "log_level:"},
+		{"Verbosity for docker logs", "log_level_stderr:"},
+		{"Verbosity for the rotated log file", "log_level_file:"},
 		{"Plain-text log file", "log_file_path:"},
 		{"Rotate the active file", "log_max_size_mb:"},
 		{"FIFO, oldest deleted first", "log_max_backups:"},
@@ -395,5 +398,77 @@ func TestValidateMode_NeitherFails(t *testing.T) {
 	msg := err.Error()
 	if !strings.Contains(msg, "--register") || !strings.Contains(msg, "webhook") {
 		t.Errorf("error should mention both --register and webhooks, got: %s", msg)
+	}
+}
+
+// TestEffectiveLogLevels covers the #1637 per-output log-level matrix:
+// fresh-config split defaults, the legacy log_level upgrade path, an
+// explicit pair, and the AGENT_LOG_LEVEL env-var override. Each case
+// runs EnsureDefaults first — that is the real startup flow, and the
+// legacy-copy logic lives there.
+func TestEffectiveLogLevels(t *testing.T) {
+	cases := []struct {
+		name       string
+		cfg        AgentConfig
+		wantStderr slog.Level
+		wantFile   slog.Level
+	}{
+		{"empty config → split defaults", AgentConfig{}, slog.LevelInfo, slog.LevelDebug},
+		{"legacy log_level copied to both", AgentConfig{LogLevel: "warn"}, slog.LevelWarn, slog.LevelWarn},
+		{"explicit pair preserved", AgentConfig{LogLevelStderr: "info", LogLevelFile: "debug"}, slog.LevelInfo, slog.LevelDebug},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			cfg := File{Agent: tc.cfg}
+			EnsureDefaults(&cfg)
+			stderr, file, err := cfg.Agent.EffectiveLogLevels()
+			if err != nil {
+				t.Fatalf("unexpected error: %v", err)
+			}
+			if stderr != tc.wantStderr {
+				t.Errorf("stderr=%v want %v", stderr, tc.wantStderr)
+			}
+			if file != tc.wantFile {
+				t.Errorf("file=%v want %v", file, tc.wantFile)
+			}
+		})
+	}
+}
+
+func TestEffectiveLogLevels_EnvOverridesBoth(t *testing.T) {
+	t.Setenv("AGENT_LOG_LEVEL", "error")
+	cfg := File{Agent: AgentConfig{LogLevelStderr: "info", LogLevelFile: "debug"}}
+	EnsureDefaults(&cfg)
+	stderr, file, err := cfg.Agent.EffectiveLogLevels()
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if stderr != slog.LevelError || file != slog.LevelError {
+		t.Errorf("env-var should force both to error, got stderr=%v file=%v", stderr, file)
+	}
+}
+
+func TestEffectiveLogLevels_BogusValueFailsFast(t *testing.T) {
+	cfg := AgentConfig{LogLevelStderr: "bogus"}
+	if _, _, err := cfg.EffectiveLogLevels(); err == nil {
+		t.Error("EffectiveLogLevels should reject a bogus log_level_stderr")
+	}
+	if err := cfg.ValidateLogging(); err == nil {
+		t.Error("ValidateLogging should reject a bogus log_level_stderr")
+	}
+}
+
+// TestEnsureDefaults_LegacyLogLevelNotClobberedByDefault guards the
+// ordering bug: EnsureDefaults fills log_level with "info" itself, so
+// the legacy-copy must read the user value captured BEFORE that fill —
+// otherwise a fresh config would get file=info instead of file=debug.
+func TestEnsureDefaults_LegacyLogLevelNotClobberedByDefault(t *testing.T) {
+	cfg := File{}
+	EnsureDefaults(&cfg)
+	if cfg.Agent.LogLevelStderr != DefaultLogLevelStderr {
+		t.Errorf("LogLevelStderr=%q want %q", cfg.Agent.LogLevelStderr, DefaultLogLevelStderr)
+	}
+	if cfg.Agent.LogLevelFile != DefaultLogLevelFile {
+		t.Errorf("LogLevelFile=%q want %q", cfg.Agent.LogLevelFile, DefaultLogLevelFile)
 	}
 }

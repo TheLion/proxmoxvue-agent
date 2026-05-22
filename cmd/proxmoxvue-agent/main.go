@@ -6,7 +6,6 @@ import (
 	"errors"
 	"flag"
 	"fmt"
-	"io"
 	"log/slog"
 	"os"
 	"os/signal"
@@ -17,6 +16,7 @@ import (
 	"github.com/TheLion/proxmoxvue-agent/internal/config"
 	"github.com/TheLion/proxmoxvue-agent/internal/enroll"
 	"github.com/TheLion/proxmoxvue-agent/internal/keysync"
+	"github.com/TheLion/proxmoxvue-agent/internal/logging"
 	"github.com/TheLion/proxmoxvue-agent/internal/remoteconfig"
 	"github.com/TheLion/proxmoxvue-agent/internal/runtime"
 	"github.com/TheLion/proxmoxvue-agent/internal/supabase"
@@ -88,24 +88,19 @@ func runAgent(args []string) {
 		os.Exit(2)
 	}
 
-	// Init the slog handler based on agent.log_level + log_file_path.
-	// The config may be missing or corrupt — that error surfaces from
-	// runtime.Start; for logging we fall back here to INFO + default
-	// file path. A present-but-invalid log_level / negative logging
-	// value is fail-fast (otherwise we'd hide user errors).
-	level := slog.LevelInfo
-	rotation := config.AgentConfig{}.EffectiveLogRotation()
-	if cfg, err := config.Load(*configPath); err == nil {
-		l, err := config.ParseLogLevel(cfg.Agent.LogLevel)
-		if err != nil {
-			fmt.Fprintln(os.Stderr, err)
-			os.Exit(1)
-		}
+	// Logging init: a fan-out handler so stderr (docker logs /
+	// journalctl) and the lumberjack-rotated file each get their own
+	// verbosity level (#1637). The config may be missing or corrupt —
+	// that real error surfaces from runtime.Start; for logging we fall
+	// back to the split defaults (stderr=info, file=debug) via the
+	// zero-value config. A present-but-invalid log level / negative
+	// logging value is fail-fast (otherwise we'd hide user errors).
+	cfg, cfgErr := config.Load(*configPath)
+	if cfgErr == nil {
 		if err := cfg.Agent.ValidateLogging(); err != nil {
 			fmt.Fprintln(os.Stderr, err)
 			os.Exit(1)
 		}
-		level = l
 		// Fill missing defaults and rewrite config.yml on every start so
 		// all keys + inline comments stay visible, even after an
 		// upgrade that introduces new fields/comments. Idempotent when
@@ -116,10 +111,31 @@ func runAgent(args []string) {
 		if saveErr := config.Save(*configPath, cfg); saveErr != nil {
 			fmt.Fprintf(os.Stderr, "warn: failed to rewrite config: %v\n", saveErr)
 		}
-		rotation = cfg.Agent.EffectiveLogRotation()
 	}
-	logSink := newLogSink(rotation)
-	slog.SetDefault(slog.New(slog.NewTextHandler(logSink, &slog.HandlerOptions{Level: level})))
+	stderrLevel, fileLevel, lvlErr := cfg.Agent.EffectiveLogLevels()
+	if lvlErr != nil {
+		fmt.Fprintln(os.Stderr, lvlErr)
+		os.Exit(1)
+	}
+	rotation := cfg.Agent.EffectiveLogRotation()
+
+	stderrHandler := slog.NewTextHandler(os.Stderr, &slog.HandlerOptions{Level: stderrLevel})
+	// noopHandler stands in when the log file is not writable (local
+	// `go run` without /var/log access, or a container without a log
+	// volume) so the fan-out never has to nil-check a child.
+	var fileHandler slog.Handler = noopHandler{}
+	if probe, err := os.OpenFile(rotation.FilePath, os.O_CREATE|os.O_WRONLY, 0o600); err != nil {
+		fmt.Fprintf(os.Stderr, "log file %s not writable (%v) — stderr-only\n", rotation.FilePath, err)
+	} else {
+		_ = probe.Close()
+		fileHandler = slog.NewTextHandler(&lumberjack.Logger{
+			Filename:   rotation.FilePath,
+			MaxSize:    rotation.MaxSizeMB,
+			MaxBackups: rotation.MaxBackups,
+			MaxAge:     rotation.MaxAgeDays,
+		}, &slog.HandlerOptions{Level: fileLevel})
+	}
+	slog.SetDefault(slog.New(logging.NewFanout(stderrHandler, fileHandler)))
 
 	// Server-driven config: pak Supabase URL/key uit /config/v1.json met
 	// fallback naar cache → baked-in. Een wijziging op het endpoint wordt
@@ -160,28 +176,17 @@ func runAgent(args []string) {
 	}
 }
 
-// newLogSink builds a writer that fans every log line out to both
-// stderr (so `docker logs` / `journalctl -u proxmoxvue-agent` see
-// everything live) and a lumberjack-rotated file at LogFilePath.
-// If LogFilePath is not writable (typical during local `go run`
-// without /var/log access, or in containers that don't mount a log
-// volume) it falls back to stderr-only — that way the agent doesn't
-// crash on a logging path; runtime.Start can still report its real
-// errors.
-func newLogSink(r config.LogRotation) io.Writer {
-	probe, err := os.OpenFile(r.FilePath, os.O_CREATE|os.O_WRONLY, 0o600)
-	if err != nil {
-		fmt.Fprintf(os.Stderr, "log file %s not writable (%v) — falling back to stderr-only\n", r.FilePath, err)
-		return os.Stderr
-	}
-	_ = probe.Close()
-	return io.MultiWriter(os.Stderr, &lumberjack.Logger{
-		Filename:   r.FilePath,
-		MaxSize:    r.MaxSizeMB,
-		MaxBackups: r.MaxBackups,
-		MaxAge:     r.MaxAgeDays,
-	})
-}
+// noopHandler is a slog.Handler that discards every record. It stands
+// in for the file handler when the log file is not writable, so the
+// fan-out always has two non-nil children. Enabled always returns false
+// so it never claims a level on the fan-out's behalf — the OR in
+// FanoutHandler.Enabled then reflects only the real stderr handler.
+type noopHandler struct{}
+
+func (noopHandler) Enabled(context.Context, slog.Level) bool  { return false }
+func (noopHandler) Handle(context.Context, slog.Record) error { return nil }
+func (noopHandler) WithAttrs([]slog.Attr) slog.Handler        { return noopHandler{} }
+func (noopHandler) WithGroup(string) slog.Handler             { return noopHandler{} }
 
 func runRegister(args []string) {
 	fs := flag.NewFlagSet("register", flag.ExitOnError)

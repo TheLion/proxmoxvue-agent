@@ -234,6 +234,16 @@ type AgentConfig struct {
 	PollIntervalSeconds int    `yaml:"poll_interval_seconds"`
 	LogLevel            string `yaml:"log_level"`
 
+	// LogLevelStderr / LogLevelFile set per-output verbosity (#1637).
+	// stderr (docker logs / journalctl) defaults to a compact "info";
+	// the lumberjack-rotated file defaults to a verbose "debug" so the
+	// full forensic trace survives for incident analysis. The legacy
+	// LogLevel field above is kept for backwards-compat: when it is set
+	// and these two are empty, EnsureDefaults copies it into both so
+	// existing deploys see no behaviour change.
+	LogLevelStderr string `yaml:"log_level_stderr"`
+	LogLevelFile   string `yaml:"log_level_file"`
+
 	// File logging via lumberjack. An empty LogFilePath falls back to
 	// the default `/var/log/proxmoxvue-agent.log`; other empty/0 values
 	// fall back to the defaults from DefaultLogRotation. Users can
@@ -263,6 +273,8 @@ const DefaultLogFilePath = "/var/log/proxmoxvue-agent.log"
 const (
 	DefaultPollIntervalSeconds = 30
 	DefaultLogLevel            = "info"
+	DefaultLogLevelStderr      = "info"
+	DefaultLogLevelFile        = "debug"
 	DefaultLogMaxSizeMB        = 10
 	DefaultLogMaxBackups       = 5
 	DefaultLogMaxAgeDays       = 30
@@ -294,10 +306,47 @@ func (c AgentConfig) EffectiveLogRotation() LogRotation {
 	return r
 }
 
+// EffectiveLogLevels returns the final stderr and file slog levels.
+//
+// The legacy AGENT_LOG_LEVEL env-var, when set, overrides BOTH outputs —
+// it predates the per-output split and operators using it expect a
+// single knob. Otherwise the per-output config fields are used; an empty
+// field falls back to its split default (stderr=info, file=debug),
+// consistent with EffectiveLogRotation's self-defaulting. An invalid
+// value returns an error so the caller can fail-fast.
+func (c AgentConfig) EffectiveLogLevels() (stderr, file slog.Level, err error) {
+	if env := os.Getenv("AGENT_LOG_LEVEL"); env != "" {
+		lvl, perr := ParseLogLevel(env)
+		if perr != nil {
+			return 0, 0, fmt.Errorf("AGENT_LOG_LEVEL: %w", perr)
+		}
+		return lvl, lvl, nil
+	}
+	stderrStr := c.LogLevelStderr
+	if stderrStr == "" {
+		stderrStr = DefaultLogLevelStderr
+	}
+	fileStr := c.LogLevelFile
+	if fileStr == "" {
+		fileStr = DefaultLogLevelFile
+	}
+	stderr, err = ParseLogLevel(stderrStr)
+	if err != nil {
+		return 0, 0, fmt.Errorf("log_level_stderr: %w", err)
+	}
+	file, err = ParseLogLevel(fileStr)
+	if err != nil {
+		return 0, 0, fmt.Errorf("log_level_file: %w", err)
+	}
+	return stderr, file, nil
+}
+
 // ValidateLogging rejects invalid config values at startup. Negative
 // numbers are wrong (lumberjack accepts them but it's guaranteed not
 // what the user meant). Zero values fall back to defaults via
-// EffectiveLogRotation; no error.
+// EffectiveLogRotation; no error. Per-output log levels are validated
+// here too — an empty value is fine (falls back to a default), a
+// non-empty bogus value is fail-fast.
 func (c AgentConfig) ValidateLogging() error {
 	if c.LogMaxSizeMB < 0 {
 		return fmt.Errorf("log_max_size_mb must be >= 0, got %d", c.LogMaxSizeMB)
@@ -307,6 +356,16 @@ func (c AgentConfig) ValidateLogging() error {
 	}
 	if c.LogMaxAgeDays < 0 {
 		return fmt.Errorf("log_max_age_days must be >= 0, got %d", c.LogMaxAgeDays)
+	}
+	if c.LogLevelStderr != "" {
+		if _, err := ParseLogLevel(c.LogLevelStderr); err != nil {
+			return fmt.Errorf("log_level_stderr: %w", err)
+		}
+	}
+	if c.LogLevelFile != "" {
+		if _, err := ParseLogLevel(c.LogLevelFile); err != nil {
+			return fmt.Errorf("log_level_file: %w", err)
+		}
 	}
 	return nil
 }
@@ -324,12 +383,37 @@ func (c AgentConfig) ValidateLogging() error {
 // loop; conflicts with the defaults).
 func EnsureDefaults(cfg *File) bool {
 	changed := false
+	// Capture the user-supplied legacy log_level before the default-fill
+	// below overwrites it: the per-output upgrade path must distinguish
+	// "user explicitly set log_level" from "log_level was just defaulted".
+	legacyLogLevel := cfg.Agent.LogLevel
+
 	if cfg.Agent.PollIntervalSeconds == 0 {
 		cfg.Agent.PollIntervalSeconds = DefaultPollIntervalSeconds
 		changed = true
 	}
 	if cfg.Agent.LogLevel == "" {
 		cfg.Agent.LogLevel = DefaultLogLevel
+		changed = true
+	}
+	// Per-output log levels (#1637). Upgrade path: a config that only
+	// carries the legacy log_level gets it copied into BOTH outputs, so
+	// existing deploys see no behaviour change. A fresh config gets the
+	// split defaults (stderr=info compact, file=debug verbose).
+	if cfg.Agent.LogLevelStderr == "" {
+		if legacyLogLevel != "" {
+			cfg.Agent.LogLevelStderr = legacyLogLevel
+		} else {
+			cfg.Agent.LogLevelStderr = DefaultLogLevelStderr
+		}
+		changed = true
+	}
+	if cfg.Agent.LogLevelFile == "" {
+		if legacyLogLevel != "" {
+			cfg.Agent.LogLevelFile = legacyLogLevel
+		} else {
+			cfg.Agent.LogLevelFile = DefaultLogLevelFile
+		}
 		changed = true
 	}
 	if cfg.Agent.LogFilePath == "" {
@@ -394,7 +478,9 @@ var fieldHeadComments = map[string]string{
 	"proxmox.verify_tls":          "Verify TLS cert; false for self-signed PVE certs.",
 	"agent":                       "Agent loop + logging settings.",
 	"agent.poll_interval_seconds": "Tick frequency for the snapshot push loop (default 30).",
-	"agent.log_level":             "debug | info | warn | error (default info).",
+	"agent.log_level":             "Legacy single log level; if set, copied to both outputs below. Prefer log_level_stderr/file.",
+	"agent.log_level_stderr":      "Verbosity for docker logs / journalctl: debug | info | warn | error (default info).",
+	"agent.log_level_file":        "Verbosity for the rotated log file: debug | info | warn | error (default debug).",
 	"agent.log_file_path":         "Plain-text log file (default /var/log/proxmoxvue-agent.log).",
 	"agent.log_max_size_mb":       "Rotate the active file once it reaches this many MB (default 10).",
 	"agent.log_max_backups":       "Keep this many rotated files; FIFO, oldest deleted first (default 5).",
