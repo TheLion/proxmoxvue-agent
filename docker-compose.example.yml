@@ -32,6 +32,16 @@ services:
       # rotated by lumberjack). Override the path if you want logs in a
       # separate mount.
       # AGENT_LOG_FILE_PATH: "/var/log/proxmoxvue-agent/agent.log"
+      #
+      # Per-output log levels and the optional HTTP observability server
+      # (/health + /logs) are config.yml keys, not env vars. After the
+      # first start, edit them in the config volume:
+      #   docker compose exec proxmoxvue-agent vi /etc/proxmoxvue-agent/config.yml
+      # - agent.log_level_stderr / agent.log_level_file split `docker
+      #   logs` verbosity from the on-disk file (defaults: info / debug).
+      # - agent.http.enabled + agent.http.bearer_token expose /health and
+      #   /logs. To reach them from outside the container, also add a
+      #   `ports:` mapping. See the README "HTTP observability" section.
     volumes:
       - proxmoxvue-agent-config:/etc/proxmoxvue-agent
       # Cache voor de server-driven config (proxmoxvue.app/config/v1.json).

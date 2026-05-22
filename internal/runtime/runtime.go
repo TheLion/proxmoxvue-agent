@@ -13,6 +13,8 @@ import (
 	"path/filepath"
 	"time"
 
+	"github.com/TheLion/proxmoxvue-agent/internal/agenthttp"
+	"github.com/TheLion/proxmoxvue-agent/internal/agentstate"
 	"github.com/TheLion/proxmoxvue-agent/internal/commands"
 	"github.com/TheLion/proxmoxvue-agent/internal/config"
 	"github.com/TheLion/proxmoxvue-agent/internal/eventdetect"
@@ -39,6 +41,12 @@ const tasksWatchInterval = 60 * time.Second
 // uses it for the Supabase URL/key. A new value picked up by the
 // background RefreshLoop only takes effect on the next restart.
 func Start(ctx context.Context, configPath, version string, rc remoteconfig.Config) error {
+	// Child context so an internal subsystem (the opt-in HTTP server)
+	// can tear the whole agent down on a fatal error, not just the
+	// caller's signal handler.
+	ctx, cancel := context.WithCancel(ctx)
+	defer cancel()
+
 	cfg, err := config.Load(configPath)
 	if err != nil {
 		return fmt.Errorf("load config: %w", err)
@@ -56,6 +64,11 @@ func Start(ctx context.Context, configPath, version string, rc remoteconfig.Conf
 	// monitor) can distinguish "loop alive" from "process up but loop
 	// frozen" without depending on a particular log level.
 	heartbeatPath := filepath.Join(filepath.Dir(configPath), ".last-poll")
+
+	// Live state behind the /health endpoint (#1635). Updated by the
+	// poll/push loop, the catch-up paths, and (via sb.SetState) the
+	// realtime subscriptions.
+	state := agentstate.New(version)
 
 	pve := proxmox.New(proxmox.Config{
 		APIURL:         cfg.Proxmox.APIURL,
@@ -90,6 +103,8 @@ func Start(ctx context.Context, configPath, version string, rc remoteconfig.Conf
 		if err != nil {
 			return fmt.Errorf("build supabase client: %w", err)
 		}
+		// Wire realtime channel-state tracking before any subscription.
+		sb.SetState(state)
 		if err := sb.Ping(ctx); err != nil {
 			return fmt.Errorf("supabase initial auth: %w", err)
 		}
@@ -111,14 +126,31 @@ func Start(ctx context.Context, configPath, version string, rc remoteconfig.Conf
 	// The Supabase-coupled pipelines below — keypair auto-heal, command
 	// dispatch, read-RPC — are skipped in stand-alone mode (#1512).
 	if mode != config.ModeStandalone {
-		if err := startSupabasePipelines(ctx, cfg, configPath, pve, sb, heartbeatPath); err != nil {
+		if err := startSupabasePipelines(ctx, cfg, configPath, pve, sb, heartbeatPath, state); err != nil {
 			return err
 		}
 	}
 
+	// HTTP observability server (#1635). Opt-in; runs in every mode so
+	// stand-alone deploys get /health + /logs too. A fatal server error
+	// (e.g. the bind address is already in use) cancels ctx and tears
+	// the agent down — the operator explicitly enabled it, so a silent
+	// degrade would hide a real misconfiguration.
+	if cfg.Agent.HTTP.Enabled {
+		srv := agenthttp.New(cfg.Agent.HTTP, state, agenthttp.LogReadConfig{
+			FilePath: cfg.Agent.EffectiveLogRotation().FilePath,
+		})
+		go func() {
+			if err := srv.Run(ctx); err != nil {
+				slog.Error("agent http server stopped", "err", err)
+				cancel()
+			}
+		}()
+	}
+
 	// First push happens immediately so the cluster has a snapshot
 	// right after boot without waiting a full tick.
-	pushOnce(ctx, pve, sb, cfg.Supabase.ClusterID, heartbeatPath, differ, webhookDispatcher)
+	pushOnce(ctx, pve, sb, cfg.Supabase.ClusterID, heartbeatPath, differ, webhookDispatcher, state)
 
 	ticker := time.NewTicker(interval)
 	defer ticker.Stop()
@@ -129,7 +161,7 @@ func Start(ctx context.Context, configPath, version string, rc remoteconfig.Conf
 			slog.Info("agent stopping", "reason", ctx.Err())
 			return nil
 		case <-ticker.C:
-			if err := pushOnce(ctx, pve, sb, cfg.Supabase.ClusterID, heartbeatPath, differ, webhookDispatcher); err != nil {
+			if err := pushOnce(ctx, pve, sb, cfg.Supabase.ClusterID, heartbeatPath, differ, webhookDispatcher, state); err != nil {
 				if errors.Is(err, supabase.ErrRefreshRevoked) {
 					return err
 				}
@@ -143,7 +175,7 @@ func Start(ctx context.Context, configPath, version string, rc remoteconfig.Conf
 // read-RPC subscription. It is never called in stand-alone mode. A
 // setup error is fatal — same contract as before this code was
 // extracted from Start: the caller propagates it and the agent exits.
-func startSupabasePipelines(ctx context.Context, cfg config.File, configPath string, pve *proxmox.Client, sb *supabase.Client, heartbeatPath string) error {
+func startSupabasePipelines(ctx context.Context, cfg config.File, configPath string, pve *proxmox.Client, sb *supabase.Client, heartbeatPath string, state *agentstate.State) error {
 	// === HPKE keypair auto-heal ===
 	// Pre-#1476 installs (and any config that lost its private_key) need
 	// a keypair before the dispatcher can decrypt LXC create-passwords.
@@ -185,12 +217,13 @@ func startSupabasePipelines(ctx context.Context, cfg config.File, configPath str
 			slog.Warn("commands catch-up query failed", "err", err)
 			return
 		}
+		state.RecordRefresh("commands")
 		if len(rows) == 0 {
 			return
 		}
 		slog.Info("commands catch-up", "rows", len(rows))
 		for _, cmd := range rows {
-			go handleCommand(cbCtx, dispatcher, pve, sb, cfg.Supabase.ClusterID, heartbeatPath, cmd)
+			go handleCommand(cbCtx, dispatcher, pve, sb, cfg.Supabase.ClusterID, heartbeatPath, cmd, state)
 		}
 	}
 	cmdCh, err := sb.SubscribeCommands(ctx, cfg.Supabase.ClusterID, cmdCatchUp)
@@ -199,7 +232,7 @@ func startSupabasePipelines(ctx context.Context, cfg config.File, configPath str
 	}
 	go func() {
 		for cmd := range cmdCh {
-			go handleCommand(ctx, dispatcher, pve, sb, cfg.Supabase.ClusterID, heartbeatPath, cmd)
+			go handleCommand(ctx, dispatcher, pve, sb, cfg.Supabase.ClusterID, heartbeatPath, cmd, state)
 		}
 	}()
 
@@ -211,6 +244,7 @@ func startSupabasePipelines(ctx context.Context, cfg config.File, configPath str
 			slog.Warn("read_commands catch-up query failed", "err", err)
 			return
 		}
+		state.RecordRefresh("read_commands")
 		if len(rows) == 0 {
 			return
 		}
@@ -232,7 +266,7 @@ func startSupabasePipelines(ctx context.Context, cfg config.File, configPath str
 	return nil
 }
 
-func handleCommand(ctx context.Context, d *commands.Dispatcher, pve *proxmox.Client, sb *supabase.Client, clusterID, heartbeatPath string, cmd supabase.Command) {
+func handleCommand(ctx context.Context, d *commands.Dispatcher, pve *proxmox.Client, sb *supabase.Client, clusterID, heartbeatPath string, cmd supabase.Command, state *agentstate.State) {
 	if err := d.Handle(ctx, cmd); err != nil {
 		slog.Error("command handle failed", "id", cmd.ID, "err", err)
 		return
@@ -247,7 +281,7 @@ func handleCommand(ctx context.Context, d *commands.Dispatcher, pve *proxmox.Cli
 	// nil differ/dispatcher: event-detection runs only from the main
 	// poll loop. The Differ is not goroutine-safe, and this push is for
 	// a user-initiated action that must not surface as a crash event.
-	if err := pushOnce(ctx, pve, sb, clusterID, heartbeatPath, nil, nil); err != nil {
+	if err := pushOnce(ctx, pve, sb, clusterID, heartbeatPath, nil, nil, state); err != nil {
 		slog.Warn("post-action snapshot push failed", "id", cmd.ID, "err", err)
 	}
 }
@@ -335,7 +369,7 @@ func handleReadCommand(ctx context.Context, d *commands.ReadDispatcher, cmd supa
 	}
 }
 
-func pushOnce(ctx context.Context, pve *proxmox.Client, sb *supabase.Client, clusterID, heartbeatPath string, differ *eventdetect.Differ, dispatcher *webhook.Dispatcher) error {
+func pushOnce(ctx context.Context, pve *proxmox.Client, sb *supabase.Client, clusterID, heartbeatPath string, differ *eventdetect.Differ, dispatcher *webhook.Dispatcher, state *agentstate.State) error {
 	touchHeartbeat(heartbeatPath)
 	fetchStart := time.Now()
 	resources, err := pve.ClusterResources(ctx)
@@ -343,6 +377,7 @@ func pushOnce(ctx context.Context, pve *proxmox.Client, sb *supabase.Client, clu
 		slog.Error("poll proxmox failed", "err", err)
 		return err
 	}
+	state.RecordProxmoxCall()
 	fetchDuration := time.Since(fetchStart)
 	nodes, qemu, lxc, storage := countSnapshotEntries(resources)
 	slog.Debug("snapshot fetch",
@@ -375,6 +410,7 @@ func pushOnce(ctx context.Context, pve *proxmox.Client, sb *supabase.Client, clu
 		slog.Error("push snapshot failed", "err", err)
 		return err
 	}
+	state.RecordSupabasePush()
 	// DEBUG: routine 30s pushes would otherwise drown out the
 	// read_command lines you actually want to see while debugging.
 	// Push failures stay at ERROR.
@@ -432,6 +468,9 @@ func validateConfig(cfg config.File) (config.Mode, error) {
 		return 0, err
 	}
 	if err := cfg.ValidateWebhooks(); err != nil {
+		return 0, err
+	}
+	if err := cfg.Agent.ValidateHTTP(); err != nil {
 		return 0, err
 	}
 	pvCfg := proxmox.Config{

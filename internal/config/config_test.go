@@ -208,6 +208,10 @@ func TestSave_WritesInlineComments(t *testing.T) {
 		{"Rotate the active file", "log_max_size_mb:"},
 		{"FIFO, oldest deleted first", "log_max_backups:"},
 		{"Delete rotated files older", "log_max_age_days:"},
+		{"Opt-in HTTP observability server", "http:"},
+		{"Set true to start the HTTP server", "enabled:"},
+		{"Listen address host:port", "bind:"},
+		{"Generate with: openssl rand", "bearer_token:"},
 	}
 	for _, c := range checks {
 		idx := strings.Index(data, c.commentFragment)
@@ -470,5 +474,59 @@ func TestEnsureDefaults_LegacyLogLevelNotClobberedByDefault(t *testing.T) {
 	}
 	if cfg.Agent.LogLevelFile != DefaultLogLevelFile {
 		t.Errorf("LogLevelFile=%q want %q", cfg.Agent.LogLevelFile, DefaultLogLevelFile)
+	}
+}
+
+// --- HTTP observability config (#1635) ---
+
+func TestValidateHTTP(t *testing.T) {
+	cases := []struct {
+		name    string
+		http    HTTPConfig
+		wantErr bool
+	}{
+		{"disabled is always valid", HTTPConfig{Enabled: false}, false},
+		{"enabled with token+bind ok", HTTPConfig{Enabled: true, Bind: "127.0.0.1:9123", BearerToken: "tok"}, false},
+		{"enabled without token fails", HTTPConfig{Enabled: true, Bind: "127.0.0.1:9123"}, true},
+		{"enabled without bind fails", HTTPConfig{Enabled: true, BearerToken: "tok"}, true},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			err := (AgentConfig{HTTP: tc.http}).ValidateHTTP()
+			if (err != nil) != tc.wantErr {
+				t.Errorf("ValidateHTTP() err=%v wantErr=%v", err, tc.wantErr)
+			}
+		})
+	}
+}
+
+// TestEnsureDefaults_HTTPBindOnlyWhenEnabled verifies the bind address
+// is defaulted only for an enabled server, and the bearer token is
+// never defaulted (it must be operator-supplied).
+func TestEnsureDefaults_HTTPBindOnlyWhenEnabled(t *testing.T) {
+	off := File{}
+	EnsureDefaults(&off)
+	if off.Agent.HTTP.Bind != "" {
+		t.Errorf("disabled HTTP should not get a default bind, got %q", off.Agent.HTTP.Bind)
+	}
+
+	on := File{Agent: AgentConfig{HTTP: HTTPConfig{Enabled: true}}}
+	EnsureDefaults(&on)
+	if on.Agent.HTTP.Bind != DefaultHTTPBind {
+		t.Errorf("enabled HTTP bind=%q want %q", on.Agent.HTTP.Bind, DefaultHTTPBind)
+	}
+	if on.Agent.HTTP.BearerToken != "" {
+		t.Errorf("bearer token must never be defaulted, got %q", on.Agent.HTTP.BearerToken)
+	}
+}
+
+func TestHTTPConfigStringRedactsToken(t *testing.T) {
+	c := HTTPConfig{Enabled: true, Bind: "127.0.0.1:9123", BearerToken: "super-secret-bearer"}
+	rendered := fmt.Sprintf("%+v", c)
+	if strings.Contains(rendered, "super-secret-bearer") {
+		t.Fatalf("bearer_token leaked in Stringer: %s", rendered)
+	}
+	if !strings.Contains(rendered, "[REDACTED]") {
+		t.Fatalf("expected [REDACTED] marker, got: %s", rendered)
 	}
 }

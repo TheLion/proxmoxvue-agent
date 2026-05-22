@@ -7,6 +7,25 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+- Opt-in HTTP observability server (#1635) — two bearer-token
+  authenticated endpoints, disabled by default. `/health` returns JSON
+  (agent version, uptime, last Proxmox call, last Supabase push,
+  per-table refresh times, realtime channel states) for monitoring
+  tools like Prometheus or Uptime Kuma. `/logs` tails the rotated log
+  file as plain text, filterable by level and line count, for remote
+  debugging without SSH. Enable via the new `agent.http:` config
+  section; binds to `127.0.0.1:9123` (localhost-only) by default.
+
+### Changed
+- Per-output log levels (#1637) — stderr (`docker logs` / journalctl)
+  and the rotated log file now have independent verbosity. stderr
+  defaults to a compact `info`, the file to a verbose `debug`, so an
+  at-a-glance `docker logs` stays readable while the full forensic
+  trace is kept on disk. New `agent.log_level_stderr` /
+  `agent.log_level_file` config keys; the legacy `agent.log_level` is
+  copied to both when set, and `AGENT_LOG_LEVEL` still overrides both.
+
 ## [1.2.1] - 2026-05-22
 
 ### Fixed

@@ -230,6 +230,32 @@ func (c ProxmoxConfig) String() string {
 		c.APIURL, c.APITokenID, masked, c.VerifyTLS)
 }
 
+// HTTPConfig configures the opt-in HTTP observability server (#1635):
+// /health for monitoring tools and /logs for remote debugging. Disabled
+// by default — an operator must explicitly set enabled + a bearer token.
+type HTTPConfig struct {
+	Enabled bool `yaml:"enabled"`
+	// Bind is the listen address in host:port form. Defaults to a
+	// localhost-only 127.0.0.1:9123; LAN exposure requires an explicit
+	// bind plus, ideally, a TLS-terminating reverse proxy.
+	Bind string `yaml:"bind"`
+	// BearerToken authenticates every request (Authorization: Bearer ...).
+	// Required when Enabled — never defaulted. Treat it like a password.
+	BearerToken string `yaml:"bearer_token"`
+}
+
+// String redacts the bearer token: HTTPConfig can reach a
+// fmt.Printf("%+v", cfg) log line via AgentConfig. Matches the
+// redaction pattern of the other credential-bearing String() methods
+// in this file.
+func (c HTTPConfig) String() string {
+	masked := "<unset>"
+	if c.BearerToken != "" {
+		masked = "[REDACTED]"
+	}
+	return fmt.Sprintf("{Enabled:%t Bind:%s BearerToken:%s}", c.Enabled, c.Bind, masked)
+}
+
 type AgentConfig struct {
 	PollIntervalSeconds int    `yaml:"poll_interval_seconds"`
 	LogLevel            string `yaml:"log_level"`
@@ -254,6 +280,9 @@ type AgentConfig struct {
 	LogMaxSizeMB  int    `yaml:"log_max_size_mb"`
 	LogMaxBackups int    `yaml:"log_max_backups"`
 	LogMaxAgeDays int    `yaml:"log_max_age_days"`
+
+	// HTTP is the opt-in observability server (#1635). See HTTPConfig.
+	HTTP HTTPConfig `yaml:"http"`
 }
 
 // LogRotation bundles the effective logging settings after default-fill
@@ -278,6 +307,7 @@ const (
 	DefaultLogMaxSizeMB        = 10
 	DefaultLogMaxBackups       = 5
 	DefaultLogMaxAgeDays       = 30
+	DefaultHTTPBind            = "127.0.0.1:9123"
 )
 
 // EffectiveLogRotation returns the log settings after default-fill.
@@ -370,6 +400,25 @@ func (c AgentConfig) ValidateLogging() error {
 	return nil
 }
 
+// ValidateHTTP rejects a half-configured HTTP server at startup. An
+// enabled server with no bearer token would be an open, unauthenticated
+// endpoint — fail-fast rather than expose it. An enabled server with no
+// bind address cannot listen. A disabled server (the default) skips
+// every check. The bind format itself is not pre-validated: a bad
+// host:port surfaces clearly from net.Listen at startup.
+func (c AgentConfig) ValidateHTTP() error {
+	if !c.HTTP.Enabled {
+		return nil
+	}
+	if c.HTTP.BearerToken == "" {
+		return fmt.Errorf("agent.http.bearer_token is required when http.enabled is true")
+	}
+	if c.HTTP.Bind == "" {
+		return fmt.Errorf("agent.http.bind is required when http.enabled is true")
+	}
+	return nil
+}
+
 // EnsureDefaults fills missing agent fields in the config with their
 // defaults. Returns true if anything changed so the caller knows a
 // Save is needed. The idea: after the first agent start every key is
@@ -432,6 +481,14 @@ func EnsureDefaults(cfg *File) bool {
 		cfg.Agent.LogMaxAgeDays = DefaultLogMaxAgeDays
 		changed = true
 	}
+	// HTTP observability server (#1635). Bind is defaulted only when the
+	// server is enabled — a disabled server needs no address. The bearer
+	// token is never defaulted: ValidateHTTP fails fast if it is missing
+	// while enabled, forcing the operator to set one deliberately.
+	if cfg.Agent.HTTP.Enabled && cfg.Agent.HTTP.Bind == "" {
+		cfg.Agent.HTTP.Bind = DefaultHTTPBind
+		changed = true
+	}
 	return changed
 }
 
@@ -485,6 +542,10 @@ var fieldHeadComments = map[string]string{
 	"agent.log_max_size_mb":       "Rotate the active file once it reaches this many MB (default 10).",
 	"agent.log_max_backups":       "Keep this many rotated files; FIFO, oldest deleted first (default 5).",
 	"agent.log_max_age_days":      "Delete rotated files older than this many days (default 30).",
+	"agent.http":                  "Opt-in HTTP observability server: /health + /logs. Disabled by default.",
+	"agent.http.enabled":          "Set true to start the HTTP server. Requires bearer_token.",
+	"agent.http.bind":             "Listen address host:port (default 127.0.0.1:9123, localhost-only).",
+	"agent.http.bearer_token":     "Required when enabled. Generate with: openssl rand -hex 32. Treat as a secret.",
 	"webhooks":                    "Optional notification destinations. Each entry: a url + an events list.",
 }
 

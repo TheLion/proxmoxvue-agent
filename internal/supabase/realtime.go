@@ -12,6 +12,7 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/TheLion/proxmoxvue-agent/internal/agentstate"
 	"github.com/coder/websocket"
 )
 
@@ -37,6 +38,24 @@ const (
 // to catch up on rows the Realtime stream missed during a WS gap — the
 // only events delivered post-join are NEW inserts, never historical.
 type OnConnectedFunc func(ctx context.Context)
+
+// SetState wires the agent-state recorder used to publish realtime
+// channel transitions on the /health endpoint (#1635). Call once,
+// before any Subscribe* call. A nil state (register / rotate-key
+// paths) leaves channel tracking inert.
+func (c *Client) SetState(s *agentstate.State) {
+	c.state = s
+}
+
+// setChannelState records a realtime channel-state transition when a
+// state recorder is wired. The table name ("commands" / "read_commands")
+// is used as the channel key — never the full topic, which embeds the
+// cluster_id and would leak it into /health output.
+func (c *Client) setChannelState(table, channelState string) {
+	if c.state != nil {
+		c.state.SetRealtimeChannel(table, channelState)
+	}
+}
 
 // SubscribeCommands opens a Realtime channel for INSERTs on
 // public.commands filtered by cluster_id. Returns a channel with
@@ -112,8 +131,10 @@ func (c *Client) runSubscription(ctx context.Context, clusterID, table string, o
 			// double-log here.
 			if errors.Is(err, errPostJoinClosed) {
 				// Already logged with reason+duration inside subscribeOnce.
+				c.setChannelState(table, "closed")
 			} else {
 				slog.Warn("realtime subscription rejected", "table", table, "err", err)
+				c.setChannelState(table, "errored")
 			}
 		}
 		// Jitter (±25%) so agents from different users don't
@@ -222,6 +243,7 @@ func (c *Client) subscribeOnce(ctx context.Context, clusterID, table string, onC
 		return fmt.Errorf("join rejected: %s", string(reply.Payload.Response))
 	}
 	slog.Info("realtime subscription connected", "table", table, "topic", topic)
+	c.setChannelState(table, "joined")
 	dialCancel()
 	connectedAt := time.Now()
 

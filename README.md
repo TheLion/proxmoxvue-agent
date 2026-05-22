@@ -104,6 +104,46 @@ a `docker-compose.yml` example.
 See [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) for the full data-flow
 and security model.
 
+## HTTP observability (optional)
+
+The agent can expose two read-only HTTP endpoints for monitoring and
+remote debugging — `/health` for tools like Prometheus or Uptime Kuma,
+and `/logs` to tail the rotated log file without SSH. Both are
+**disabled by default** and bearer-token authenticated.
+
+Enable them in `config.yml`:
+
+```yaml
+agent:
+  http:
+    enabled: true
+    bind: "127.0.0.1:9123"          # localhost-only default
+    bearer_token: "<generate one>"  # required when enabled
+```
+
+Generate a token with `openssl rand -hex 32`, then query the endpoints:
+
+```sh
+curl -H "Authorization: Bearer $TOKEN" http://127.0.0.1:9123/health | jq
+curl -H "Authorization: Bearer $TOKEN" "http://127.0.0.1:9123/logs?level=debug&limit=200"
+```
+
+`/health` returns JSON with the agent version, uptime, last Proxmox
+call, last Supabase push, per-table refresh times and realtime channel
+states. `/logs` returns plain text — `level` (debug|info|warn|error,
+default info) and `limit` (1–1000, default 100) filter the output.
+
+**Security:**
+
+- The default bind is `127.0.0.1` — localhost only. For remote access,
+  prefer an SSH tunnel over exposing the port directly.
+- For LAN exposure, bind to the LAN address and put a reverse proxy
+  with TLS termination in front; the agent itself speaks plain HTTP.
+- `/logs` output can contain your `cluster_id` and fragments of JWT
+  tokens. Treat the bearer token as a secret; on any suspected
+  compromise rotate it (edit `config.yml`, restart) and audit access.
+- Token rotation has no hot-reload: change `bearer_token` and restart.
+
 ## Supported platforms
 
 Linux with systemd (Debian, Ubuntu, Raspberry Pi OS 64-bit), built for

@@ -17,6 +17,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/TheLion/proxmoxvue-agent/internal/agentstate"
 	"github.com/coder/websocket"
 )
 
@@ -53,6 +54,12 @@ type Client struct {
 	// starts on the first registerSubscription call and runs for the
 	// lifetime of the agent.
 	refreshLoopOnce sync.Once
+
+	// state, when set, receives realtime channel-state transitions for
+	// the agent's /health endpoint (#1635). It is wired once via
+	// SetState before any subscription starts, so it needs no lock.
+	// Nil in the register / rotate-key paths, which never subscribe.
+	state *agentstate.State
 }
 
 // New builds a Supabase client from a fully-qualified base URL (with
