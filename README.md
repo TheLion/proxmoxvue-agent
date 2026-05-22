@@ -129,9 +129,15 @@ curl -H "Authorization: Bearer $TOKEN" "http://127.0.0.1:9123/logs?level=debug&l
 ```
 
 `/health` returns JSON with the agent version, uptime, last Proxmox
-call, last Supabase push, per-table refresh times and realtime channel
-states. `/logs` returns plain text — `level` (debug|info|warn|error,
-default info) and `limit` (1–1000, default 100) filter the output.
+call, last Supabase push, per-table refresh times, realtime channel
+states, and a computed `healthy` boolean plus a `status` reason. It
+responds **HTTP 503** when the agent has not completed a successful
+Proxmox poll within ~3× the poll interval, and **200** otherwise — so a
+plain HTTP monitor catches a wedged poll loop without inspecting the
+body, while a content-aware check (e.g. an Uptime Kuma JSON query on
+`status`) can surface the reason in its alert. `/logs` returns plain
+text — `level` (debug|info|warn|error, default info) and `limit`
+(1–1000, default 100) filter the output.
 
 **Security:**
 

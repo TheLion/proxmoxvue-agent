@@ -15,9 +15,20 @@ import (
 	"github.com/TheLion/proxmoxvue-agent/internal/config"
 )
 
-// shutdownTimeout bounds the graceful drain on ctx cancellation —
-// SIGTERM must produce a clean exit well inside systemd's kill window.
-const shutdownTimeout = 5 * time.Second
+const (
+	// shutdownTimeout bounds the graceful drain on ctx cancellation —
+	// SIGTERM must produce a clean exit well inside systemd's kill window.
+	shutdownTimeout = 5 * time.Second
+
+	// healthStalenessMultiplier × the poll interval is how long /health
+	// tolerates no successful Proxmox poll before reporting unhealthy
+	// (HTTP 503). 3× absorbs two transient API hiccups before alerting.
+	healthStalenessMultiplier = 3
+
+	// minHealthStaleness floors the staleness window so a very short
+	// poll interval cannot make /health flap between 200 and 503.
+	minHealthStaleness = 90 * time.Second
+)
 
 // LogReadConfig tells the /logs handler where the rotated log file is.
 type LogReadConfig struct {
@@ -26,20 +37,27 @@ type LogReadConfig struct {
 
 // Server is the agent's HTTP observability server.
 type Server struct {
-	bind   string
-	token  string
-	state  *agentstate.State
-	logCfg LogReadConfig
+	bind               string
+	token              string
+	state              *agentstate.State
+	logCfg             LogReadConfig
+	stalenessThreshold time.Duration
 }
 
 // New builds a Server from the HTTP config block, the live agent state
-// (read by /health) and the log-read config (used by /logs).
-func New(cfg config.HTTPConfig, state *agentstate.State, logCfg LogReadConfig) *Server {
+// (read by /health), the log-read config (used by /logs) and the
+// agent's poll interval (used to derive the /health staleness window).
+func New(cfg config.HTTPConfig, state *agentstate.State, logCfg LogReadConfig, pollInterval time.Duration) *Server {
+	staleness := pollInterval * healthStalenessMultiplier
+	if staleness < minHealthStaleness {
+		staleness = minHealthStaleness
+	}
 	return &Server{
-		bind:   cfg.Bind,
-		token:  cfg.BearerToken,
-		state:  state,
-		logCfg: logCfg,
+		bind:               cfg.Bind,
+		token:              cfg.BearerToken,
+		state:              state,
+		logCfg:             logCfg,
+		stalenessThreshold: staleness,
 	}
 }
 

@@ -20,6 +20,7 @@ func newTestServer(state *agentstate.State, logPath string) *Server {
 		config.HTTPConfig{Enabled: true, Bind: "127.0.0.1:0", BearerToken: testToken},
 		state,
 		LogReadConfig{FilePath: logPath},
+		30*time.Second,
 	)
 }
 
@@ -86,13 +87,81 @@ func TestHandleHealth_AfterProxmoxCall(t *testing.T) {
 	state.RecordProxmoxCall()
 	s := newTestServer(state, "")
 	rec := callAuthed(s, s.handleHealth, "/health")
+	if rec.Code != http.StatusOK {
+		t.Fatalf("recent poll should yield 200, got %d", rec.Code)
+	}
 
-	var snap agentstate.Snapshot
-	if err := json.Unmarshal(rec.Body.Bytes(), &snap); err != nil {
+	var resp struct {
+		agentstate.Snapshot
+		Healthy bool   `json:"healthy"`
+		Status  string `json:"status"`
+	}
+	if err := json.Unmarshal(rec.Body.Bytes(), &resp); err != nil {
 		t.Fatalf("invalid JSON: %v", err)
 	}
-	if snap.LastProxmoxCall == nil || time.Since(*snap.LastProxmoxCall) > 2*time.Second {
-		t.Errorf("last_proxmox_call not recent: %v", snap.LastProxmoxCall)
+	if resp.LastProxmoxCall == nil || time.Since(*resp.LastProxmoxCall) > 2*time.Second {
+		t.Errorf("last_proxmox_call not recent: %v", resp.LastProxmoxCall)
+	}
+	if !resp.Healthy || resp.Status != "ok" {
+		t.Errorf("recent poll should be healthy/ok, got healthy=%v status=%q", resp.Healthy, resp.Status)
+	}
+}
+
+func TestEvalHealth(t *testing.T) {
+	s := &Server{stalenessThreshold: 90 * time.Second}
+	recent := time.Now()
+	old := time.Now().Add(-5 * time.Minute)
+	cases := []struct {
+		name        string
+		snap        agentstate.Snapshot
+		wantHealthy bool
+		wantStatus  string // "" = don't assert exact text
+	}{
+		{"recent poll → ok", agentstate.Snapshot{LastProxmoxCall: &recent}, true, "ok"},
+		{"stale poll → unhealthy", agentstate.Snapshot{LastProxmoxCall: &old}, false, ""},
+		{"no poll, still booting → starting", agentstate.Snapshot{UptimeSeconds: 3}, true, "starting"},
+		{"no poll, up long → unhealthy", agentstate.Snapshot{UptimeSeconds: 600}, false, "no successful Proxmox poll yet"},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			healthy, status := s.evalHealth(tc.snap)
+			if healthy != tc.wantHealthy {
+				t.Errorf("healthy=%v want %v", healthy, tc.wantHealthy)
+			}
+			if tc.wantStatus != "" && status != tc.wantStatus {
+				t.Errorf("status=%q want %q", status, tc.wantStatus)
+			}
+			if !healthy && status == "" {
+				t.Error("an unhealthy verdict must carry a status reason")
+			}
+		})
+	}
+}
+
+// TestHandleHealth_StaleReturns503 drives the full handler with a tiny
+// staleness window so a just-recorded poll counts as stale.
+func TestHandleHealth_StaleReturns503(t *testing.T) {
+	state := agentstate.New("v1")
+	state.RecordProxmoxCall()
+	s := &Server{token: testToken, state: state, stalenessThreshold: 1 * time.Millisecond}
+	time.Sleep(15 * time.Millisecond)
+
+	rec := callAuthed(s, s.handleHealth, "/health")
+	if rec.Code != http.StatusServiceUnavailable {
+		t.Fatalf("stale poll should yield 503, got %d", rec.Code)
+	}
+	var resp struct {
+		Healthy bool   `json:"healthy"`
+		Status  string `json:"status"`
+	}
+	if err := json.Unmarshal(rec.Body.Bytes(), &resp); err != nil {
+		t.Fatalf("invalid JSON: %v", err)
+	}
+	if resp.Healthy {
+		t.Error("healthy should be false on a stale poll")
+	}
+	if resp.Status == "" {
+		t.Error("status reason should be set on a 503")
 	}
 }
 
