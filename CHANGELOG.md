@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.3.0] - 2026-05-22
+
 ### Added
 - Opt-in HTTP observability server (#1635) — two bearer-token
   authenticated endpoints, disabled by default. `/health` returns JSON
