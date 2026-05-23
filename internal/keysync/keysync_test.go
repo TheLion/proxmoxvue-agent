@@ -48,7 +48,7 @@ func newFakeBackend(t *testing.T, patchStatus int) (*supabase.Client, *fakeBacke
 			b.authCount++
 			b.mu.Unlock()
 			// access_token + refresh_token must both be non-empty and
-			// expires_in must exceed refreshSkew (30s) — see client.go.
+			// expires_in must exceed refreshSkew (30s); see client.go.
 			w.Header().Set("Content-Type", "application/json")
 			_, _ = w.Write([]byte(`{"access_token":"test-jwt","refresh_token":"rotated-refresh","expires_in":3600,"token_type":"bearer"}`))
 		case r.Method == http.MethodPatch && strings.Contains(r.URL.Path, "/rest/v1/clusters"):
@@ -147,7 +147,7 @@ func TestEnsurePrivateKey_NoOpWhenPresent(t *testing.T) {
 		t.Errorf("cfg.Supabase.PrivateKey mutated to %q, want preset %q", cfg.Supabase.PrivateKey, preset)
 	}
 
-	// Direct no-op proof: config file must NOT exist — Save was never
+	// Direct no-op proof: config file must NOT exist; Save was never
 	// called. This survives refactors that the indirect "unwritable
 	// path" check would have missed.
 	if _, err := os.Stat(path); !os.IsNotExist(err) {
@@ -185,7 +185,7 @@ func TestUploadPublicKey_Success(t *testing.T) {
 		t.Fatalf("hex.Decode public_key: %v", err)
 	}
 	// Derive the expected pubkey via the same primitive UploadPublicKey
-	// uses, rather than hardcoding bytes — that locks the bytea encoding
+	// uses, rather than hardcoding bytes; that locks the bytea encoding
 	// while staying tune-till-it-fits-free.
 	expected, err := agentcrypto.PublicKeyFromPrivate(privBytes)
 	if err != nil {
@@ -327,7 +327,7 @@ func TestRotateKey_PersistsKeyEvenIfUploadFails(t *testing.T) {
 		t.Fatalf("config.Load: %v", err)
 	}
 	if loaded.Supabase.PrivateKey != newKey {
-		t.Errorf("on-disk PrivateKey=%q, want %q — Save must run before Upload so the key survives a failed upload", loaded.Supabase.PrivateKey, newKey)
+		t.Errorf("on-disk PrivateKey=%q, want %q; Save must run before Upload so the key survives a failed upload", loaded.Supabase.PrivateKey, newKey)
 	}
 
 	backend.mu.Lock()

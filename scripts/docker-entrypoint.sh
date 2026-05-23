@@ -1,5 +1,5 @@
 #!/bin/sh
-# docker-entrypoint.sh — bootstrap proxmoxvue-agent inside a container.
+# docker-entrypoint.sh: bootstrap proxmoxvue-agent inside a container.
 #
 # On first run (no config.yml yet): writes a skeleton config from env vars,
 # then runs `--register <CODE>` to exchange the enrollment code for a
@@ -57,7 +57,7 @@ YAML
 
 if [ ! -f "$CONFIG_FILE" ]; then
     require_env PROXMOXVUE_ENROLLMENT_CODE
-    echo "no existing config — bootstrapping a fresh agent"
+    echo "no existing config, bootstrapping a fresh agent"
     write_skeleton_config
 
     # --register exchanges the enrollment code for a Supabase session and
@@ -67,7 +67,7 @@ if [ ! -f "$CONFIG_FILE" ]; then
         --config "$CONFIG_FILE" \
         "$PROXMOXVUE_ENROLLMENT_CODE"
 else
-    echo "existing config found at $CONFIG_FILE — skipping enrollment"
+    echo "existing config found at $CONFIG_FILE, skipping enrollment"
 fi
 
 exec proxmoxvue-agent --run --config "$CONFIG_FILE"

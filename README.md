@@ -5,7 +5,7 @@
 <h1 align="center">proxmoxvue-agent</h1>
 
 <p align="center">
-  On-host daemon for <strong><a href="https://proxmoxvue.app">ProxmoxVue</a></strong> —
+  On-host daemon for <strong><a href="https://proxmoxvue.app">ProxmoxVue</a></strong>,
   the iPad-first Proxmox VE management app.
 </p>
 
@@ -28,24 +28,24 @@
 
 The agent bridges your Proxmox VE cluster to the ProxmoxVue Supabase
 backend so the iPad app can manage VMs, containers and snapshots from
-anywhere — without opening the Proxmox web-UI to the internet. It runs
-**on your Proxmox host or anywhere on the same network** (any Linux
-machine that can reach the Proxmox API on port 8006).
+anywhere, without opening the Proxmox web-UI to the internet. It runs
+on your Proxmox host or anywhere on the same network: any Linux machine
+that can reach the Proxmox API on port 8006.
 
 ## Where to run it
 
-Pick whichever fits your setup — the agent is the same binary either way:
+Same binary either way. Pick whichever fits your setup:
 
-- **On the Proxmox host itself** — simplest path, default `127.0.0.1:8006`,
-  one less machine to maintain.
-- **On a separate Linux machine in your network** — keeps your hypervisor
-  pristine, easy to audit and replace. Works great on a small always-on
-  box: a NUC, a tiny VM, or a **Raspberry Pi 4 or 5** (running 64-bit
-  Raspberry Pi OS / Ubuntu — we ship an `arm64` binary). Older Pi 3 / 32-bit
-  ARM (`armv7`) is **not supported** out of the box; build from source if
-  you need it.
-- **As a Docker container** — same binary in a small image, configured via
-  env vars. See [docs/DOCKER.md](docs/DOCKER.md).
+- **On the Proxmox host itself.** Simplest path; defaults to
+  `127.0.0.1:8006`, one less machine to maintain.
+- **On a separate Linux machine in your network.** Keeps your hypervisor
+  pristine, easy to audit and replace. Runs fine on a small always-on
+  box: a NUC, a tiny VM, or a Raspberry Pi 4 or 5 (64-bit Raspberry Pi
+  OS or Ubuntu; we ship an `arm64` binary). Older Pi 3 and 32-bit ARM
+  (`armv7`) are not supported out of the box; build from source if you
+  need it.
+- **As a Docker container.** Same binary in a small image, configured
+  via env vars. See [docs/DOCKER.md](docs/DOCKER.md).
 
 ## Install
 
@@ -56,14 +56,13 @@ curl -sSL https://raw.githubusercontent.com/TheLion/proxmoxvue-agent/main/script
   | sudo sh -s -- <CODE>
 ```
 
-Replace `<CODE>` with the **enrollment code** shown in the iPad app's
-*Add host* screen. The interactive prompt asks for your Proxmox API URL
-— enter `https://127.0.0.1:8006` if you're on the Proxmox host itself,
-or the LAN address (e.g. `https://192.168.1.10:8006`) if you're running
-the agent elsewhere.
+Replace `<CODE>` with the enrollment code shown in the iPad app's *Add
+host* screen. The interactive prompt asks for your Proxmox API URL:
+enter `https://127.0.0.1:8006` if the agent is on the Proxmox host
+itself, or the LAN address (e.g. `https://192.168.1.10:8006`) otherwise.
 
-Prefer to review the script first? See [`scripts/install.sh`](scripts/install.sh)
-and [docs/INSTALL.md](docs/INSTALL.md) for a manual install.
+To review the script before running it, see [`scripts/install.sh`](scripts/install.sh).
+For a manual install, see [docs/INSTALL.md](docs/INSTALL.md).
 
 ### Docker
 
@@ -91,11 +90,10 @@ a `docker-compose.yml` example.
   delete) and executes them against the Proxmox REST API
 - Optionally sends event notifications (node offline, backup failed,
   VM down) to Slack, Teams, OpsGenie, Discord, Pushover, ntfy and any
-  generic webhook (Apprise, PagerDuty incoming, n8n, …) — see
+  generic webhook (Apprise, PagerDuty incoming, n8n, etc.). See
   [docs/INSTALL.md → Notifications](docs/INSTALL.md#notifications-optional).
-  This works **with or without** a Cloud account: configure only
-  `proxmox:` + `webhooks:` and the agent runs as a stand-alone
-  notification daemon.
+  Works with or without a Cloud account: configure only `proxmox:` and
+  `webhooks:` to run the agent as a stand-alone notification daemon.
 - Fetches a small startup-config from `https://proxmoxvue.app/config/v1.json`
   (Supabase URL + publishable key, refreshed every 6 h, cached locally so
   offline starts work). This lets us rotate the backend without shipping
@@ -107,9 +105,9 @@ and security model.
 ## HTTP observability (optional)
 
 The agent can expose two read-only HTTP endpoints for monitoring and
-remote debugging — `/health` for tools like Prometheus or Uptime Kuma,
-and `/logs` to tail the rotated log file without SSH. Both are
-**disabled by default** and bearer-token authenticated.
+remote debugging: `/health` for tools like Prometheus or Uptime Kuma,
+and `/logs` to tail the rotated log file without SSH. Both are disabled
+by default and bearer-token authenticated.
 
 Enable them in `config.yml`:
 
@@ -131,17 +129,17 @@ curl -H "Authorization: Bearer $TOKEN" "http://127.0.0.1:9123/logs?level=debug&l
 `/health` returns JSON with the agent version, uptime, last Proxmox
 call, last Supabase push, per-table refresh times, realtime channel
 states, and a computed `healthy` boolean plus a `status` reason. It
-responds **HTTP 503** when the agent has not completed a successful
-Proxmox poll within ~3× the poll interval, and **200** otherwise — so a
-plain HTTP monitor catches a wedged poll loop without inspecting the
-body, while a content-aware check (e.g. an Uptime Kuma JSON query on
+responds HTTP 503 when the agent has not completed a successful Proxmox
+poll within ~3× the poll interval, and 200 otherwise. That way a plain
+HTTP monitor catches a wedged poll loop without inspecting the body,
+while a content-aware check (e.g. an Uptime Kuma JSON query on
 `status`) can surface the reason in its alert. `/logs` returns plain
-text — `level` (debug|info|warn|error, default info) and `limit`
+text; `level` (debug|info|warn|error, default info) and `limit`
 (1–1000, default 100) filter the output.
 
 **Security:**
 
-- The default bind is `127.0.0.1` — localhost only. For remote access,
+- The default bind is `127.0.0.1`, localhost only. For remote access,
   prefer an SSH tunnel over exposing the port directly.
 - For LAN exposure, bind to the LAN address and put a reverse proxy
   with TLS termination in front; the agent itself speaks plain HTTP.
@@ -154,15 +152,15 @@ text — `level` (debug|info|warn|error, default info) and `limit`
 
 Linux with systemd (Debian, Ubuntu, Raspberry Pi OS 64-bit), built for
 `amd64` and `arm64`. Tested against Proxmox VE 8.x. One agent enrollment
-maps to one Proxmox host — for multiple hosts, run multiple instances
+maps to one Proxmox host; for multiple hosts, run multiple instances
 (separate machines, or one machine with multiple containers).
 
 ## Documentation
 
-- [FAQ](https://proxmoxvue.app/faq/) — common questions about the app and agent
-- [Support](https://proxmoxvue.app/support/) — get in touch
-- [docs/INSTALL.md](docs/INSTALL.md) — manual install steps
-- [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) — data-flow and security model
+- [FAQ](https://proxmoxvue.app/faq/): common questions about the app and agent
+- [Support](https://proxmoxvue.app/support/): get in touch
+- [docs/INSTALL.md](docs/INSTALL.md): manual install steps
+- [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md): data-flow and security model
 
 ## License
 

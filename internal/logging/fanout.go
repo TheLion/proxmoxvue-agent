@@ -13,14 +13,14 @@ import (
 // record's level enabled.
 //
 // Enabled() is the OR of the children: as long as one child wants a
-// given level, slog must not drop the record upstream — otherwise it
+// given level, slog must not drop the record upstream; otherwise it
 // never reaches Handle() where the per-child routing happens.
 type FanoutHandler struct {
 	handlers []slog.Handler
 }
 
 // NewFanout builds a FanoutHandler over the given child handlers. Order
-// is irrelevant — every enabled child receives the record.
+// is irrelevant; every enabled child receives the record.
 func NewFanout(handlers ...slog.Handler) *FanoutHandler {
 	return &FanoutHandler{handlers: handlers}
 }

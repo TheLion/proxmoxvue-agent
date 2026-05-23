@@ -71,7 +71,7 @@ func (s *Server) handleLogs(w http.ResponseWriter, r *http.Request) {
 // tailLines reads the last `limit` lines from `path`, oldest first. It
 // reads tailBlockSize chunks backward from end-of-file until it has
 // enough newlines or reaches the start. A missing or empty file yields
-// an empty slice with no error — "no logs yet" is not a failure. A
+// an empty slice with no error; "no logs yet" is not a failure. A
 // final line without a trailing newline is included.
 func tailLines(path string, limit int) ([]string, error) {
 	if limit <= 0 {

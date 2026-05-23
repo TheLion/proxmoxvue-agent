@@ -236,7 +236,7 @@ func TestSave_WritesInlineComments(t *testing.T) {
 
 // --- Webhook config validation (#1512) ---
 
-// Verified parseable against shoutrrr v0.8.0 via shoutrrr.CreateSender —
+// Verified parseable against shoutrrr v0.8.0 via shoutrrr.CreateSender ;
 // see the example URLs in pkg/services/*/...test.go of that release.
 const (
 	validSlackURL    = "slack://hook:AAAAAAAAA-BBBBBBBBB-123456789123456789123456@webhook"
@@ -408,7 +408,7 @@ func TestValidateMode_NeitherFails(t *testing.T) {
 // TestEffectiveLogLevels covers the #1637 per-output log-level matrix:
 // fresh-config split defaults, the legacy log_level upgrade path, an
 // explicit pair, and the AGENT_LOG_LEVEL env-var override. Each case
-// runs EnsureDefaults first — that is the real startup flow, and the
+// runs EnsureDefaults first; that is the real startup flow, and the
 // legacy-copy logic lives there.
 func TestEffectiveLogLevels(t *testing.T) {
 	cases := []struct {
@@ -464,7 +464,7 @@ func TestEffectiveLogLevels_BogusValueFailsFast(t *testing.T) {
 
 // TestEnsureDefaults_LegacyLogLevelNotClobberedByDefault guards the
 // ordering bug: EnsureDefaults fills log_level with "info" itself, so
-// the legacy-copy must read the user value captured BEFORE that fill —
+// the legacy-copy must read the user value captured BEFORE that fill ;
 // otherwise a fresh config would get file=info instead of file=debug.
 func TestEnsureDefaults_LegacyLogLevelNotClobberedByDefault(t *testing.T) {
 	cfg := File{}

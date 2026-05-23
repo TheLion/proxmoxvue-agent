@@ -23,19 +23,19 @@ const (
 
 	// readDeadline aborts conn.Read if no frame arrives within this
 	// window. Supabase Realtime sends a phx_reply on every heartbeat
-	// (~25s), so 60s of silence is always abnormal — typically a NAT
+	// (~25s), so 60s of silence is always abnormal; typically a NAT
 	// eviction or upstream edge drop that left the WS half-open.
 	readDeadline = 60 * time.Second
 
 	// ackLagThreshold: missed heartbeat-acks before we force-close.
-	// 2 missed acks = ~50s without server response — long enough to
+	// 2 missed acks = ~50s without server response; long enough to
 	// rule out a single packet-loss, short enough to recover before
 	// the user notices their detail-view hanging.
 	ackLagThreshold = int64(2)
 )
 
 // OnConnectedFunc runs after a successful (re)join. The agent uses this
-// to catch up on rows the Realtime stream missed during a WS gap — the
+// to catch up on rows the Realtime stream missed during a WS gap; the
 // only events delivered post-join are NEW inserts, never historical.
 type OnConnectedFunc func(ctx context.Context)
 
@@ -49,7 +49,7 @@ func (c *Client) SetState(s *agentstate.State) {
 
 // setChannelState records a realtime channel-state transition when a
 // state recorder is wired. The table name ("commands" / "read_commands")
-// is used as the channel key — never the full topic, which embeds the
+// is used as the channel key; never the full topic, which embeds the
 // cluster_id and would leak it into /health output.
 func (c *Client) setChannelState(table, channelState string) {
 	if c.state != nil {
@@ -61,7 +61,7 @@ func (c *Client) setChannelState(table, channelState string) {
 // public.commands filtered by cluster_id. Returns a channel with
 // Command events. The goroutine keeps running until ctx is cancelled;
 // reconnects are internal. onConnected runs after every successful
-// (re)join — agents use this to catch up on missed events.
+// (re)join; agents use this to catch up on missed events.
 func (c *Client) SubscribeCommands(ctx context.Context, clusterID string, onConnected OnConnectedFunc) (<-chan Command, error) {
 	out := make(chan Command, 16)
 	raw := c.subscribeTable(ctx, clusterID, "commands", onConnected)
@@ -85,7 +85,7 @@ func (c *Client) SubscribeCommands(ctx context.Context, clusterID string, onConn
 
 // SubscribeReadCommands is the read-RPC equivalent of SubscribeCommands.
 // Separate channel so the read-dispatcher can run independently from
-// the write-dispatcher — failures on one side don't affect the other.
+// the write-dispatcher; failures on one side don't affect the other.
 func (c *Client) SubscribeReadCommands(ctx context.Context, clusterID string, onConnected OnConnectedFunc) (<-chan ReadCommand, error) {
 	out := make(chan ReadCommand, 16)
 	raw := c.subscribeTable(ctx, clusterID, "read_commands", onConnected)
@@ -166,7 +166,7 @@ func (c *Client) subscribeOnce(ctx context.Context, clusterID, table string, onC
 	// before expiry (~1h). For now we let the WS drop on expiry and
 	// reconnect; that's about 1 reconnect per hour on a stable agent.
 
-	// Dial + join + phx_reply must complete within 10s — otherwise
+	// Dial + join + phx_reply must complete within 10s; otherwise
 	// Realtime is degraded and we'd rather reconnect than hang.
 	dialCtx, dialCancel := context.WithTimeout(ctx, dialTimeout)
 	defer dialCancel()
@@ -219,7 +219,7 @@ func (c *Client) subscribeOnce(ctx context.Context, clusterID, table string, onC
 		return fmt.Errorf("send join: %w", err)
 	}
 
-	// Wait for phx_reply — if Supabase RLS or config rejects we get
+	// Wait for phx_reply; if Supabase RLS or config rejects we get
 	// status=error back. Without this check a misconfig would behave
 	// as "silent success" (never any events, no error).
 	_, raw, err := conn.Read(dialCtx)
@@ -260,7 +260,7 @@ func (c *Client) subscribeOnce(ctx context.Context, clusterID, table string, onC
 	defer c.unregisterSubscription(topic)
 
 	// Catch-up: events that arrived between WS death and reconnect are
-	// not replayed by Realtime — only NEW inserts after join are
+	// not replayed by Realtime; only NEW inserts after join are
 	// delivered. Run the catch-up after a successful join so the
 	// dispatcher can pick up anything still in `pending`. Runs in its
 	// own goroutine so it can't stall the read-loop; the dispatcher's
@@ -271,7 +271,7 @@ func (c *Client) subscribeOnce(ctx context.Context, clusterID, table string, onC
 
 	// Track presence: without an explicit track frame iOS doesn't see
 	// any presence_join, not even when the join config has presence
-	// enabled. Best-effort — if the write fails the read loop will
+	// enabled. Best-effort; if the write fails the read loop will
 	// pick up the dead connection.
 	trackMsg := map[string]any{
 		"topic": topic,
@@ -333,10 +333,10 @@ func (c *Client) subscribeOnce(ctx context.Context, clusterID, table string, onC
 				slog.Debug("realtime heartbeat",
 					"table", table, "sent", sent, "acked", acked, "lag", lag)
 				if lag >= ackLagThreshold {
-					slog.Warn("realtime heartbeat-ack lag — force-closing ws",
+					slog.Warn("realtime heartbeat-ack lag; force-closing ws",
 						"table", table, "sent", sent, "acked", acked, "lag", lag)
 					setReason("ack-lag")
-					// CloseNow skips the polite close handshake — the
+					// CloseNow skips the polite close handshake; the
 					// peer is presumed dead, no point waiting on a close
 					// reply that won't arrive.
 					_ = conn.CloseNow()

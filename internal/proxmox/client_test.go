@@ -29,6 +29,6 @@ func TestClusterTasks_RequestsPathWithoutTypefilter(t *testing.T) {
 		t.Errorf("path = %q, want /api2/json/cluster/tasks", gotPath)
 	}
 	if gotQuery != "" {
-		t.Errorf("query = %q, want empty — the /cluster/tasks schema rejects a typefilter param", gotQuery)
+		t.Errorf("query = %q, want empty; the /cluster/tasks schema rejects a typefilter param", gotQuery)
 	}
 }

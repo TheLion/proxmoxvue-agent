@@ -4,7 +4,7 @@
 //
 // It is a stdlib-only leaf package on purpose. The plan placed this in
 // internal/runtime, but runtime imports agenthttp (to start the HTTP
-// server) and agenthttp needs the state type — an import cycle. The
+// server) and agenthttp needs the state type; an import cycle. The
 // supabase package also needs to record realtime channel states. A
 // shared leaf package that imports nothing internal breaks both cycles
 // cleanly. (plan-fix vs the #1635 plan, which assumed internal/runtime.)
@@ -29,7 +29,7 @@ type State struct {
 }
 
 // New returns a State stamped with the given agent version and a start
-// time of now — the latter feeds the /health uptime field.
+// time of now; the latter feeds the /health uptime field.
 func New(version string) *State {
 	return &State{
 		startTime:           time.Now(),
@@ -106,7 +106,7 @@ func (s *State) Snapshot() Snapshot {
 	return snap
 }
 
-// ptrTime returns a pointer to t in UTC, or nil if t is the zero value —
+// ptrTime returns a pointer to t in UTC, or nil if t is the zero value ;
 // so a never-recorded timestamp serialises to JSON null.
 func ptrTime(t time.Time) *time.Time {
 	if t.IsZero() {

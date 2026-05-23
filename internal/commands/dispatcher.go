@@ -49,7 +49,7 @@ type Dispatcher struct {
 	// When set, the dispatcher decrypts `password_enc` fields on
 	// lxc.create payloads (#1476). Nil → the dispatcher only accepts
 	// the plaintext password (legacy path, deprecated). The caller sets
-	// this field right after New() — not in the constructor so existing
+	// this field right after New(); not in the constructor so existing
 	// callers don't break.
 	PrivateKey []byte
 }
@@ -82,7 +82,7 @@ type commandPayload struct {
 	// lxc.create-specific. PasswordEnc is
 	// base64(encapsulated_key||ciphertext) HPKE-sealed with the cluster
 	// public_key (#1476). Password (plaintext) is a temporary fallback
-	// for pre-#1476 iOS builds — to be removed in a follow-up release.
+	// for pre-#1476 iOS builds; to be removed in a follow-up release.
 	Hostname     string `json:"hostname,omitempty"`
 	OSTemplate   string `json:"ostemplate,omitempty"`
 	Password     string `json:"password,omitempty"`
@@ -94,7 +94,7 @@ type commandPayload struct {
 	PurgeBackups bool `json:"purge_backups,omitempty"`
 }
 
-// GuestRef is the parsed payload of a command — everything we need
+// GuestRef is the parsed payload of a command; everything we need
 // post-action to wait for the cluster state update and then push a
 // snapshot containing the new state.
 type GuestRef struct {
@@ -131,7 +131,7 @@ type stateExpectation struct {
 }
 
 // expectedStates maps cmd.Kind to (expected status, max wait). Status
-// actions get 10s of slack — in our measurements
+// actions get 10s of slack; in our measurements
 // /cluster/resources lagged 1–7s behind task completion, regardless of
 // VM size. Future cloud-write actions (vm-create, delete,
 // snapshot-rollback) should add their own entry with a fitting
@@ -147,7 +147,7 @@ var expectedStates = map[string]stateExpectation{
 
 // ExpectedStateFor returns what the agent must see in
 // /cluster/resources after a successful command, plus how long to wait.
-// Returns (_, false) for unknown kinds — the caller then skips the wait.
+// Returns (_, false) for unknown kinds; the caller then skips the wait.
 func ExpectedStateFor(kind string) (expected string, timeout time.Duration, ok bool) {
 	e, found := expectedStates[kind]
 	if !found {
@@ -159,10 +159,10 @@ func ExpectedStateFor(kind string) (expected string, timeout time.Duration, ok b
 // Handle processes a single command: claim → dispatch → await → complete.
 // Proxmox errors result in a completed command with status=failed.
 // The only error that bubbles up is when claim/complete itself fails
-// (network, RLS) — the caller then logs and moves on.
+// (network, RLS); the caller then logs and moves on.
 func (d *Dispatcher) Handle(ctx context.Context, cmd supabase.Command) error {
 	// 1. TTL check (decision #196). If the row is already expired,
-	//    claim it anyway so we can mark it as expired — that way the
+	//    claim it anyway so we can mark it as expired; that way the
 	//    iOS UI knows something failed instead of leaving the row on
 	//    pending forever.
 	if !cmd.ExpiresAt.IsZero() && time.Now().After(cmd.ExpiresAt) {
@@ -187,7 +187,7 @@ func (d *Dispatcher) Handle(ctx context.Context, cmd supabase.Command) error {
 	slog.Info("command claimed", "id", cmd.ID, "kind", cmd.Kind)
 
 	// 3. Validate action + payload. Unknown kinds or broken payloads
-	//    are explicitly marked as failed — that way no row ends up
+	//    are explicitly marked as failed; that way no row ends up
 	//    stuck on "claimed" forever without a result.
 	action := proxmox.Action(cmd.Kind)
 	if !action.IsKnown() {
@@ -258,7 +258,7 @@ func (d *Dispatcher) Handle(ctx context.Context, cmd supabase.Command) error {
 		}
 	default:
 		// IsKnown filtered this out earlier, so this branch is
-		// unreachable — explicit failed-completion to keep us out of a
+		// unreachable; explicit failed-completion to keep us out of a
 		// silent-skip when we extend things later.
 		return d.store.CompleteCommand(ctx, cmd.ID, "failed", map[string]any{"error": "unrouted kind: " + cmd.Kind})
 	}
@@ -289,7 +289,7 @@ func (d *Dispatcher) Handle(ctx context.Context, cmd supabase.Command) error {
 
 // resolveLXCPassword resolves the plaintext LXC password from the
 // payload. Preferred: encrypted (`password_enc`) → HPKE-decrypt with
-// the agent's private key. Fallback: plaintext (`password`) — only for
+// the agent's private key. Fallback: plaintext (`password`); only for
 // backwards-compat with pre-#1476 iOS builds, logged at WARN so we
 // can monitor when that fallback disappears and we can drop the
 // plaintext path.

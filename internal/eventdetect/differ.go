@@ -1,7 +1,7 @@
 // Package eventdetect turns successive Proxmox cluster snapshots into a
 // small set of notification-worthy events. It holds no persistent
 // state: an agent restart resets every baseline, so an offline event
-// that spans a restart is lost — a documented v1 limitation.
+// that spans a restart is lost; a documented v1 limitation.
 package eventdetect
 
 import (
@@ -115,7 +115,7 @@ func (d *Differ) Diff(raw json.RawMessage) ([]Event, error) {
 			}
 		case "qemu", "lxc":
 			// running -> stopped. v1 does NOT distinguish a user-
-			// initiated stop from a crash — that needs correlation with
+			// initiated stop from a crash; that needs correlation with
 			// the commands table and is explicitly out of scope.
 			if prev.status == "running" && cur.status == "stopped" {
 				events = append(events, Event{

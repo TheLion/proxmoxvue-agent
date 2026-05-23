@@ -65,7 +65,7 @@ func TestStartRefreshLoop_OnlyOnce(t *testing.T) {
 	c.startRefreshLoopFor(ctx, test)
 	c.startRefreshLoopFor(ctx, test)
 	c.startRefreshLoopFor(ctx, test)
-	// Cancel immediately — we only care that the goroutine count is
+	// Cancel immediately; we only care that the goroutine count is
 	// gated by Once. Verify by stopping and ensuring no panics from
 	// duplicate ticker starts.
 	cancel()

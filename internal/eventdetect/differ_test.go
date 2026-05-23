@@ -29,7 +29,7 @@ func guest(kind string, vmid int, name, status, on string) map[string]any {
 
 func TestDiffer_FirstCallNoEvents(t *testing.T) {
 	d := NewDiffer()
-	// Cluster already "abnormal" on the first poll — still no events.
+	// Cluster already "abnormal" on the first poll; still no events.
 	events, err := d.Diff(snapshot(node("pve-01", "offline"), guest("qemu", 101, "nc", "stopped", "pve-01")))
 	if err != nil {
 		t.Fatalf("Diff returned error: %v", err)
@@ -110,7 +110,7 @@ func TestDiffer_NewEntry_NoEvent(t *testing.T) {
 func TestDiffer_RemovedEntry_NoEvent(t *testing.T) {
 	d := NewDiffer()
 	d.Diff(snapshot(node("pve-01", "online"), guest("qemu", 101, "nc", "running", "pve-01")))
-	// The guest is deleted from the cluster — must not look like an offline.
+	// The guest is deleted from the cluster; must not look like an offline.
 	events, _ := d.Diff(snapshot(node("pve-01", "online")))
 	if len(events) != 0 {
 		t.Fatalf("a removed entry must emit no events, got %d", len(events))

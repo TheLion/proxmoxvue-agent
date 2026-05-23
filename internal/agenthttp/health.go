@@ -43,7 +43,7 @@ func (s *Server) handleHealth(w http.ResponseWriter, r *http.Request) {
 // window. A nil LastProxmoxCall during the first staleness window is
 // reported as "starting" (the boot poll has not landed yet); past that
 // window, a missing poll is a fault. Realtime channel state is
-// deliberately not part of the verdict — channels reconnect routinely
+// deliberately not part of the verdict; channels reconnect routinely
 // (e.g. on hourly token expiry), so alerting on them would flap.
 func (s *Server) evalHealth(snap agentstate.Snapshot) (healthy bool, status string) {
 	if snap.LastProxmoxCall == nil {
@@ -54,7 +54,7 @@ func (s *Server) evalHealth(snap agentstate.Snapshot) (healthy bool, status stri
 	}
 	age := time.Since(*snap.LastProxmoxCall)
 	if age > s.stalenessThreshold {
-		return false, fmt.Sprintf("Proxmox poll stale — last successful call %ds ago", int(age.Seconds()))
+		return false, fmt.Sprintf("Proxmox poll stale; last successful call %ds ago", int(age.Seconds()))
 	}
 	return true, "ok"
 }

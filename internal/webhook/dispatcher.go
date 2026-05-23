@@ -134,7 +134,7 @@ func (d *Dispatcher) deliver(ctx context.Context, h config.Webhook, ev eventdete
 		}
 		slog.Debug("webhook delivered", "mode", "generic", "event_kind", ev.Kind, "target_hash", hash)
 	default:
-		slog.Warn("webhook has unroutable URL — skipped", "target_hash", hash)
+		slog.Warn("webhook has unroutable URL; skipped", "target_hash", hash)
 	}
 }
 
@@ -159,7 +159,7 @@ func (d *Dispatcher) deliverGeneric(ctx context.Context, rawURL string, ev event
 		resp, err := d.httpDo(req)
 		if err != nil {
 			cancel()
-			lastErr = err // network error — retry
+			lastErr = err // network error; retry
 			continue
 		}
 		io.Copy(io.Discard, resp.Body)
@@ -172,7 +172,7 @@ func (d *Dispatcher) deliverGeneric(ctx context.Context, rawURL string, ev event
 		case resp.StatusCode >= 400 && resp.StatusCode < 500:
 			return fmt.Errorf("status %d (4xx, not retried)", resp.StatusCode)
 		default:
-			lastErr = fmt.Errorf("status %d", resp.StatusCode) // 5xx — retry
+			lastErr = fmt.Errorf("status %d", resp.StatusCode) // 5xx; retry
 		}
 	}
 	return lastErr

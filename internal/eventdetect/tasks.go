@@ -80,7 +80,7 @@ func (w *TasksWatcher) Poll(ctx context.Context) ([]Event, error) {
 			continue
 		}
 		if t.EndTime <= 0 {
-			continue // still running — re-evaluate on a later poll
+			continue // still running; re-evaluate on a later poll
 		}
 		if t.Status != "OK" {
 			events = append(events, Event{

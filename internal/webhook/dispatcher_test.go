@@ -186,7 +186,7 @@ func TestDispatcher_MultiTargetSameEvent_ThrottledPerTarget(t *testing.T) {
 	}, "test")
 	d.send = rec.fn
 
-	// One event, two targets: both fire — a global throttle would
+	// One event, two targets: both fire; a global throttle would
 	// produce only one delivery.
 	d.Dispatch(context.Background(), nodeEvent())
 	d.Wait()

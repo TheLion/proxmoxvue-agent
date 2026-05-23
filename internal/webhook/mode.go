@@ -11,14 +11,14 @@ type Mode int
 
 const (
 	ModeUnknown  Mode = iota
-	ModeGeneric       // http(s):// — agent POSTs a JSON payload itself
+	ModeGeneric       // http(s)://; agent POSTs a JSON payload itself
 	ModeShoutrrr      // slack://, teams://, pushover://, ... via Shoutrrr
 )
 
 // shoutrrrSchemes is the explicit set of provider schemes we support.
 // Keeping it explicit (rather than "anything Shoutrrr can parse") means
 // a scheme Shoutrrr adds in a future release needs a deliberate update
-// here — no silent acceptance of an untested delivery path.
+// here; no silent acceptance of an untested delivery path.
 var shoutrrrSchemes = map[string]bool{
 	"slack": true, "teams": true, "discord": true, "mattermost": true,
 	"rocketchat": true, "pushover": true, "ntfy": true, "matrix": true,

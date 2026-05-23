@@ -24,12 +24,12 @@ var suite = hpke.NewSuite(
 )
 
 // kemPublicKeySize is the wire size of an X25519 public-key
-// encapsulation in HPKE — 32 raw curve-point bytes. Apple's HPKE
+// encapsulation in HPKE; 32 raw curve-point bytes. Apple's HPKE
 // serialises identically.
 const kemPublicKeySize = 32
 
 // GenerateKeypair creates a new X25519 keypair for HPKE decryption.
-// Returns raw bytes — the caller serialises them (e.g. base64 for
+// Returns raw bytes; the caller serialises them (e.g. base64 for
 // YAML or bytea for Postgres).
 func GenerateKeypair() (privateKey, publicKey []byte, err error) {
 	pub, priv, err := hpke.KEM_X25519_HKDF_SHA256.Scheme().GenerateKeyPair()
@@ -65,7 +65,7 @@ func PublicKeyFromPrivate(privateKey []byte) ([]byte, error) {
 
 // Decrypt opens an HPKE-sealed payload with the agent's private key.
 // The payload is generated on iOS as `encapsulated_key (32 bytes) ||
-// ciphertext (var)` — base64 decoding is done by the caller.
+// ciphertext (var)`; base64 decoding is done by the caller.
 //
 // No `info` or `aad` (empty Data on both sides); enough for one AEAD
 // slot. If the ciphersuite ever changes a password_enc_v2 field is
@@ -96,7 +96,7 @@ func Decrypt(privateKey []byte, payload []byte) ([]byte, error) {
 	return plaintext, nil
 }
 
-// EncryptForTest is only for the Decrypt roundtrip test — that way
+// EncryptForTest is only for the Decrypt roundtrip test; that way
 // dispatcher_test.go can build HPKE-sealed payloads without iOS-side
 // crypto. Not for production use (production seals on the iOS side).
 func EncryptForTest(publicKey []byte, plaintext []byte) ([]byte, error) {

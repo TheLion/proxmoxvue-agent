@@ -88,7 +88,7 @@ func TestTailLines_NoTrailingNewline(t *testing.T) {
 }
 
 // TestTailLines_AcrossBlockBoundary uses ~200-byte lines so the tail
-// spans several 8 KB read blocks — guards the backward-read loop.
+// spans several 8 KB read blocks; guards the backward-read loop.
 func TestTailLines_AcrossBlockBoundary(t *testing.T) {
 	var b strings.Builder
 	pad := strings.Repeat("x", 190)

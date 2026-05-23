@@ -16,7 +16,7 @@ import (
 )
 
 const (
-	// shutdownTimeout bounds the graceful drain on ctx cancellation —
+	// shutdownTimeout bounds the graceful drain on ctx cancellation ;
 	// SIGTERM must produce a clean exit well inside systemd's kill window.
 	shutdownTimeout = 5 * time.Second
 

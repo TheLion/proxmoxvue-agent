@@ -25,7 +25,7 @@ type File struct {
 }
 
 // Webhook is one notification destination. A second destination is just
-// a second entry in File.Webhooks — there is deliberately no Name or
+// a second entry in File.Webhooks; there is deliberately no Name or
 // priority field (overscoping for v1).
 type Webhook struct {
 	// URL is either a generic-mode http(s):// endpoint (agent POSTs a
@@ -108,7 +108,7 @@ func (w Webhook) Valid() error {
 		return fmt.Errorf("webhook %s: url has no scheme", redacted)
 	case "http", "https":
 		if u.Scheme == "http" && !isLocalHostname(u.Hostname()) {
-			return fmt.Errorf("webhook %s: plaintext http:// is only allowed on localhost/RFC1918 hosts — use https://", redacted)
+			return fmt.Errorf("webhook %s: plaintext http:// is only allowed on localhost/RFC1918 hosts; use https://", redacted)
 		}
 		return nil
 	default:
@@ -120,7 +120,7 @@ func (w Webhook) Valid() error {
 }
 
 // isLocalHostname reports whether host is "localhost" or a loopback /
-// RFC1918 / RFC4193 IP literal — the allowlist for plaintext http://.
+// RFC1918 / RFC4193 IP literal; the allowlist for plaintext http://.
 func isLocalHostname(host string) bool {
 	if strings.EqualFold(host, "localhost") {
 		return true
@@ -133,7 +133,7 @@ func isLocalHostname(host string) bool {
 }
 
 // ValidateWebhooks runs Valid() on every configured webhook. The first
-// failing entry aborts startup — a misconfigured destination is a
+// failing entry aborts startup; a misconfigured destination is a
 // fail-fast condition, not a silently dropped notification.
 func (f File) ValidateWebhooks() error {
 	for i, w := range f.Webhooks {
@@ -151,7 +151,7 @@ type Mode int
 const (
 	// ModeFullEnrolled: Supabase enrollment + webhooks both present.
 	ModeFullEnrolled Mode = iota + 1
-	// ModeCloudOnly: Supabase enrollment only — the historical default.
+	// ModeCloudOnly: Supabase enrollment only; the historical default.
 	ModeCloudOnly
 	// ModeStandalone: webhooks only, no Cloud account. The agent talks
 	// solely to Proxmox and the webhook targets.
@@ -173,7 +173,7 @@ func (m Mode) String() string {
 
 // ValidateMode derives the operating mode. Either Supabase is enrolled
 // (cluster_id + refresh_token, the fields --register writes) OR at
-// least one webhook is configured — one of the two is required.
+// least one webhook is configured; one of the two is required.
 func (f File) ValidateMode() (Mode, error) {
 	hasSupabase := f.Supabase.ClusterID != "" && f.Supabase.RefreshToken != ""
 	hasWebhooks := len(f.Webhooks) > 0
@@ -232,7 +232,7 @@ func (c ProxmoxConfig) String() string {
 
 // HTTPConfig configures the opt-in HTTP observability server (#1635):
 // /health for monitoring tools and /logs for remote debugging. Disabled
-// by default — an operator must explicitly set enabled + a bearer token.
+// by default; an operator must explicitly set enabled + a bearer token.
 type HTTPConfig struct {
 	Enabled bool `yaml:"enabled"`
 	// Bind is the listen address in host:port form. Defaults to a
@@ -240,7 +240,7 @@ type HTTPConfig struct {
 	// bind plus, ideally, a TLS-terminating reverse proxy.
 	Bind string `yaml:"bind"`
 	// BearerToken authenticates every request (Authorization: Bearer ...).
-	// Required when Enabled — never defaulted. Treat it like a password.
+	// Required when Enabled; never defaulted. Treat it like a password.
 	BearerToken string `yaml:"bearer_token"`
 }
 
@@ -338,7 +338,7 @@ func (c AgentConfig) EffectiveLogRotation() LogRotation {
 
 // EffectiveLogLevels returns the final stderr and file slog levels.
 //
-// The legacy AGENT_LOG_LEVEL env-var, when set, overrides BOTH outputs —
+// The legacy AGENT_LOG_LEVEL env-var, when set, overrides BOTH outputs ;
 // it predates the per-output split and operators using it expect a
 // single knob. Otherwise the per-output config fields are used; an empty
 // field falls back to its split default (stderr=info, file=debug),
@@ -375,7 +375,7 @@ func (c AgentConfig) EffectiveLogLevels() (stderr, file slog.Level, err error) {
 // numbers are wrong (lumberjack accepts them but it's guaranteed not
 // what the user meant). Zero values fall back to defaults via
 // EffectiveLogRotation; no error. Per-output log levels are validated
-// here too — an empty value is fine (falls back to a default), a
+// here too; an empty value is fine (falls back to a default), a
 // non-empty bogus value is fail-fast.
 func (c AgentConfig) ValidateLogging() error {
 	if c.LogMaxSizeMB < 0 {
@@ -402,7 +402,7 @@ func (c AgentConfig) ValidateLogging() error {
 
 // ValidateHTTP rejects a half-configured HTTP server at startup. An
 // enabled server with no bearer token would be an open, unauthenticated
-// endpoint — fail-fast rather than expose it. An enabled server with no
+// endpoint; fail-fast rather than expose it. An enabled server with no
 // bind address cannot listen. A disabled server (the default) skips
 // every check. The bind format itself is not pre-validated: a bad
 // host:port surfaces clearly from net.Listen at startup.
@@ -427,7 +427,7 @@ func (c AgentConfig) ValidateHTTP() error {
 //
 // Note: 0 / "" are treated as 'unset' here, identical to
 // EffectiveLogRotation. A user who deliberately wants to persist 0
-// cannot — that's not a meaningful value for these fields (size 0 =
+// cannot; that's not a meaningful value for these fields (size 0 =
 // rotate immediately, age 0 = never delete on age, poll 0 = busy
 // loop; conflicts with the defaults).
 func EnsureDefaults(cfg *File) bool {
@@ -482,7 +482,7 @@ func EnsureDefaults(cfg *File) bool {
 		changed = true
 	}
 	// HTTP observability server (#1635). Bind is defaulted only when the
-	// server is enabled — a disabled server needs no address. The bearer
+	// server is enabled; a disabled server needs no address. The bearer
 	// token is never defaulted: ValidateHTTP fails fast if it is missing
 	// while enabled, forcing the operator to set one deliberately.
 	if cfg.Agent.HTTP.Enabled && cfg.Agent.HTTP.Bind == "" {
@@ -511,7 +511,7 @@ func ParseLogLevel(s string) (slog.Level, error) {
 }
 
 // configHeader is prepended to every config.yml written by Save(). Detail
-// per key is rendered inline above each key via fieldHeadComments — the
+// per key is rendered inline above each key via fieldHeadComments; the
 // header itself is short on purpose. yaml-parsers ignore `#` lines, so the
 // header has no effect on Load().
 const configHeader = `# proxmoxvue-agent config (generated by --register / --run)
@@ -521,7 +521,7 @@ const configHeader = `# proxmoxvue-agent config (generated by --register / --run
 
 // fieldHeadComments maps dotted yaml paths to a single-line description that
 // is rendered as `# comment` directly above the key. Only keys that actually
-// appear in the marshaled output get a comment — `omitempty` fields without
+// appear in the marshaled output get a comment; `omitempty` fields without
 // a value won't show, and that's fine.
 var fieldHeadComments = map[string]string{
 	"supabase":                    "Cluster identity issued at registration. Don't edit manually.",

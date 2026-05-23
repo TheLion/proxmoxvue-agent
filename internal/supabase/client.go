@@ -1,7 +1,7 @@
 // Package supabase wraps the two Supabase interactions the agent needs:
 // access-token refresh (with rotated-refresh-token persistence) and
 // inserting snapshot rows via PostgREST. Service Role keys never live
-// here — the agent authenticates as its own per-host user.
+// here; the agent authenticates as its own per-host user.
 package supabase
 
 import (
@@ -125,7 +125,7 @@ func (c *Client) unregisterSubscription(topic string) {
 
 // centralRefreshInterval is half of the Supabase JWT-TTL (60 min). At
 // 30 min, a sub that joined right after a tick still has ≥30 min token
-// validity at the next tick — guarantees no JWT-driven EOF without a
+// validity at the next tick; guarantees no JWT-driven EOF without a
 // pre-flight refresh on join.
 const centralRefreshInterval = 30 * time.Minute
 
@@ -157,7 +157,7 @@ func (c *Client) startRefreshLoopFor(ctx context.Context, fn func()) {
 
 // refreshAndPushAll runs per central-loop tick: refresh the JWT, then
 // broadcast an access_token-event to every active sub. Errors per sub
-// are logged but don't stop the broadcast — a dead conn on one sub
+// are logged but don't stop the broadcast; a dead conn on one sub
 // shouldn't block updates to the others; the read-loop on that sub
 // will close it independently.
 func (c *Client) refreshAndPushAll() {
@@ -182,7 +182,7 @@ func (c *Client) refreshAndPushAll() {
 		}
 		pushed++
 	}
-	// expiresAt read without c.mu — diagnostic-only field for the log;
+	// expiresAt read without c.mu; diagnostic-only field for the log;
 	// any concurrent write is a few-byte time.Time race that doesn't
 	// affect correctness of the broadcast.
 	slog.Info("realtime access_token refreshed (central)",

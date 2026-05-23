@@ -32,12 +32,12 @@ const defaultPollInterval = 30 * time.Second
 const tasksWatchInterval = 60 * time.Second
 
 // Start runs until ctx is cancelled. Returns ErrRefreshRevoked if the
-// Supabase session was revoked — caller should exit with a distinct
-// code so systemd's restart policy doesn't hammer a dead session.
+// Supabase session was revoked, so the caller can exit with a distinct
+// code and systemd's restart policy doesn't hammer a dead session.
 //
 // `version` is logged at startup so a journalctl grep immediately
 // reveals which build is running (injected via ldflags in release
-// builds). `rc` is the remote-config snapshot taken at boot — Start
+// builds). `rc` is the remote-config snapshot taken at boot; Start
 // uses it for the Supabase URL/key. A new value picked up by the
 // background RefreshLoop only takes effect on the next restart.
 func Start(ctx context.Context, configPath, version string, rc remoteconfig.Config) error {
@@ -78,7 +78,7 @@ func Start(ctx context.Context, configPath, version string, rc remoteconfig.Conf
 	})
 
 	// Webhook event-detection (#1512). Wired only when at least one
-	// destination is configured — no Differ, no tasks-watcher ticker,
+	// destination is configured: no Differ, no tasks-watcher ticker,
 	// no dispatch overhead for users who do not use the feature. When
 	// these are nil the poll loop skips event-detection entirely.
 	var differ *eventdetect.Differ
@@ -88,7 +88,7 @@ func Start(ctx context.Context, configPath, version string, rc remoteconfig.Conf
 		webhookDispatcher = webhook.New(cfg.Webhooks, version)
 	}
 
-	// Fail fast on bad Proxmox creds before we start polling — this
+	// Fail fast on bad Proxmox creds before we start polling. This
 	// check runs in every mode.
 	if _, err := pve.Version(ctx); err != nil {
 		return fmt.Errorf("proxmox version check: %w", err)
@@ -123,8 +123,8 @@ func Start(ctx context.Context, configPath, version string, rc remoteconfig.Conf
 		interval = time.Duration(cfg.Agent.PollIntervalSeconds) * time.Second
 	}
 
-	// The Supabase-coupled pipelines below — keypair auto-heal, command
-	// dispatch, read-RPC — are skipped in stand-alone mode (#1512).
+	// The Supabase-coupled pipelines below (keypair auto-heal, command
+	// dispatch, read-RPC) are skipped in stand-alone mode (#1512).
 	if mode != config.ModeStandalone {
 		if err := startSupabasePipelines(ctx, cfg, configPath, pve, sb, heartbeatPath, state); err != nil {
 			return err
@@ -132,10 +132,10 @@ func Start(ctx context.Context, configPath, version string, rc remoteconfig.Conf
 	}
 
 	// HTTP observability server (#1635). Opt-in; runs in every mode so
-	// stand-alone deploys get /health + /logs too. A fatal server error
-	// (e.g. the bind address is already in use) cancels ctx and tears
-	// the agent down — the operator explicitly enabled it, so a silent
-	// degrade would hide a real misconfiguration.
+	// stand-alone deploys get /health and /logs too. A fatal server
+	// error (e.g. the bind address is already in use) cancels ctx and
+	// tears the agent down. The operator explicitly enabled it, so a
+	// silent degrade would hide a real misconfiguration.
 	if cfg.Agent.HTTP.Enabled {
 		srv := agenthttp.New(cfg.Agent.HTTP, state, agenthttp.LogReadConfig{
 			FilePath: cfg.Agent.EffectiveLogRotation().FilePath,
@@ -173,28 +173,28 @@ func Start(ctx context.Context, configPath, version string, rc remoteconfig.Conf
 // startSupabasePipelines runs the Cloud-coupled background work: HPKE
 // keypair auto-heal, the command-dispatch subscription, and the
 // read-RPC subscription. It is never called in stand-alone mode. A
-// setup error is fatal — same contract as before this code was
-// extracted from Start: the caller propagates it and the agent exits.
+// setup error is fatal: same contract as before this code was
+// extracted from Start, the caller propagates it and the agent exits.
 func startSupabasePipelines(ctx context.Context, cfg config.File, configPath string, pve *proxmox.Client, sb *supabase.Client, heartbeatPath string, state *agentstate.State) error {
 	// === HPKE keypair auto-heal ===
 	// Pre-#1476 installs (and any config that lost its private_key) need
 	// a keypair before the dispatcher can decrypt LXC create-passwords.
 	// Auto-heal: generate locally, persist, upload the matching public
-	// key — same effect as `--rotate-key`, just driven by an empty
-	// private_key field instead of explicit user request.
+	// key. Same effect as `--rotate-key`, just driven by an empty
+	// private_key field instead of an explicit user request.
 	privateKeyB64, generated, ksErr := keysync.EnsurePrivateKey(&cfg, configPath)
 	if ksErr != nil {
 		return fmt.Errorf("ensure private key: %w", ksErr)
 	}
 	if generated {
-		slog.Info("private_key was missing — generated new keypair, uploading public key")
+		slog.Info("private_key was missing; generated new keypair, uploading public key")
 		if upErr := keysync.UploadPublicKey(ctx, sb, cfg.Supabase.ClusterID, privateKeyB64); upErr != nil {
 			// Best-effort: agent keeps running, but iOS LXC creates will
 			// fail until the public key is uploaded. Retry happens at
 			// next restart since the upload is idempotent.
 			slog.Warn("failed to upload public key after auto-heal", "error", upErr.Error())
 		} else {
-			slog.Info("public key uploaded — LXC create-passwords can now be decrypted")
+			slog.Info("public key uploaded; LXC create-passwords can now be decrypted")
 		}
 	}
 
@@ -207,9 +207,9 @@ func startSupabasePipelines(ctx context.Context, cfg config.File, configPath str
 	dispatcher.PrivateKey = privBytes
 
 	// onConnected callbacks: after every successful Realtime (re)join,
-	// catch up on rows that piled up while the WS was down. INSERTs that
-	// fired during a WS gap are NOT replayed by Realtime — only NEW
-	// inserts after join. Without catch-up, missed events stay
+	// catch up on rows that piled up while the WS was down. INSERTs
+	// that fired during a WS gap are NOT replayed by Realtime; only
+	// NEW inserts after join are. Without catch-up, missed events stay
 	// `pending` forever.
 	cmdCatchUp := func(cbCtx context.Context) {
 		rows, err := sb.PendingCommands(cbCtx, cfg.Supabase.ClusterID)
@@ -271,11 +271,11 @@ func handleCommand(ctx context.Context, d *commands.Dispatcher, pve *proxmox.Cli
 		slog.Error("command handle failed", "id", cmd.ID, "err", err)
 		return
 	}
-	// /cluster/resources is eventually consistent — empirically 1–7s
+	// /cluster/resources is eventually consistent; empirically 1–7 s
 	// behind task completion. A direct push after CompleteCommand
 	// therefore typically still carries the old state. Actively wait
 	// until Proxmox' aggregate cache reflects the new state, then push.
-	// On timeout we push anyway (UX degradation to the routine 30s
+	// On timeout we push anyway (UX degradation to the routine 30 s
 	// tick, no correctness issue).
 	waitForClusterStateMatch(ctx, pve, cmd)
 	// nil differ/dispatcher: event-detection runs only from the main
@@ -340,13 +340,13 @@ func waitForClusterStateMatch(ctx context.Context, pve *proxmox.Client, cmd supa
 		case <-time.After(pollInterval):
 		}
 	}
-	slog.Info("post-action state-match timeout — pushing current state", "id", cmd.ID, "vmid", ref.VMID, "expected", expected)
+	slog.Info("post-action state-match timeout; pushing current state", "id", cmd.ID, "vmid", ref.VMID, "expected", expected)
 }
 
 // hasGuestState parses the raw /cluster/resources payload and checks
 // whether the guest with `vmid` is in the `expected` status. The
 // payload array contains nodes/qemu/lxc/storage/network entries with
-// variable fields — a minimal `[{vmid, status}]` decode is enough.
+// variable fields; a minimal `[{vmid, status}]` decode is enough.
 func hasGuestState(resources json.RawMessage, vmid int, expected string) bool {
 	var entries []struct {
 		VMID   int    `json:"vmid"`
@@ -385,12 +385,12 @@ func pushOnce(ctx context.Context, pve *proxmox.Client, sb *supabase.Client, clu
 		"nodes", nodes, "qemu", qemu, "lxc", lxc, "storage", storage,
 		"duration_ms", fetchDuration.Milliseconds())
 
-	// Webhook event-detection (#1512). differ/dispatcher are nil when no
-	// webhooks are configured or when called from handleCommand. Diff
-	// failure is logged and ignored — it must never block the snapshot
-	// push. NB: a stop done outside the app (PVE web UI / CLI) surfaces
-	// as vm.stopped; v1 cannot tell that from a crash (see
-	// eventdetect/differ.go).
+	// Webhook event-detection (#1512). differ/dispatcher are nil when
+	// no webhooks are configured or when called from handleCommand.
+	// Diff failure is logged and ignored; it must never block the
+	// snapshot push. NB: a stop done outside the app (PVE web UI /
+	// CLI) surfaces as vm.stopped; v1 cannot tell that from a crash
+	// (see eventdetect/differ.go).
 	if differ != nil && dispatcher != nil {
 		if events, derr := differ.Diff(resources); derr != nil {
 			slog.Warn("event-diff failed", "err", derr)
@@ -421,8 +421,8 @@ func pushOnce(ctx context.Context, pve *proxmox.Client, sb *supabase.Client, clu
 // touchHeartbeat updates the mtime of the heartbeat file so external
 // monitors (Docker HEALTHCHECK, Uptime Kuma probe) can detect a
 // frozen poll loop. Best-effort: write failure is logged at Debug and
-// otherwise ignored — a wedged filesystem will manifest as
-// `unhealthy` after a few intervals, which is the desired signal.
+// otherwise ignored. A wedged filesystem will manifest as `unhealthy`
+// after a few intervals, which is the desired signal.
 func touchHeartbeat(path string) {
 	if path == "" {
 		return
@@ -434,7 +434,7 @@ func touchHeartbeat(path string) {
 
 // countSnapshotEntries returns the count of node / qemu / lxc / storage
 // entries in a /cluster/resources payload. Failure to parse returns
-// zeroes — the DEBUG line is best-effort observability and must never
+// zeroes; the DEBUG line is best-effort observability and must never
 // affect the push path.
 func countSnapshotEntries(resources []byte) (nodes, qemu, lxc, storage int) {
 	var entries []struct {

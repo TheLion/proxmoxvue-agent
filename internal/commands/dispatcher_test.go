@@ -321,7 +321,7 @@ func TestHandle_SnapshotCreate_InvalidName_Fails(t *testing.T) {
 		t.Errorf("status=%q", store.completed[12].status)
 	}
 
-	// Eén-char naam — Proxmox eist minstens 2 chars (regex `[a-z][a-z0-9_-]+`).
+	// Eén-char naam; Proxmox eist minstens 2 chars (regex `[a-z][a-z0-9_-]+`).
 	cmd = newSnapshotCreateCmd(15, "qemu", "n1", 112, "a", "", false)
 	if err := d.Handle(context.Background(), cmd); err != nil {
 		t.Fatal(err)
@@ -572,7 +572,7 @@ func TestHandle_LXCCreate_HappyPath_PasswordPropagated(t *testing.T) {
 }
 
 // Encrypted path: iOS seals the password with the cluster public
-// key, the agent decrypts with the private key — plaintext never
+// key, the agent decrypts with the private key; plaintext never
 // lands in commands.payload.
 func TestHandle_LXCCreate_Encrypted_PasswordDecryptedAndPropagated(t *testing.T) {
 	priv, pub, err := agentcrypto.GenerateKeypair()
@@ -615,13 +615,13 @@ func TestHandle_LXCCreate_Encrypted_PasswordDecryptedAndPropagated(t *testing.T)
 func TestHandle_LXCCreate_Encrypted_NoPrivateKey_Fails(t *testing.T) {
 	actor := &fakeActor{
 		createLXC: func(ctx context.Context, spec proxmox.CreateLXCSpec) (string, error) {
-			t.Fatalf("createLXC mag niet aangeroepen worden zonder private key")
+			t.Fatalf("createLXC must not be called without a private key")
 			return "", nil
 		},
 	}
 	store := &fakeStore{claimRet: func(int64) (bool, error) { return true, nil }}
 	d := New(actor, store)
-	// d.PrivateKey blijft nil
+	// d.PrivateKey stays nil
 
 	cmd := newLXCCreateCmdEncrypted(33, "n1", 203, "ct", "local:vztmpl/debian.tar.zst", "AAAA", 1, 512, "local-lvm", 8, "vmbr0", true)
 	if err := d.Handle(context.Background(), cmd); err != nil {
@@ -638,7 +638,7 @@ func TestHandle_LXCCreate_Encrypted_NoPrivateKey_Fails(t *testing.T) {
 func TestHandle_LXCCreate_NoPassword_Fails(t *testing.T) {
 	actor := &fakeActor{
 		createLXC: func(ctx context.Context, spec proxmox.CreateLXCSpec) (string, error) {
-			t.Fatalf("createLXC mag niet aangeroepen worden zonder password")
+			t.Fatalf("createLXC must not be called without a password")
 			return "", nil
 		},
 	}

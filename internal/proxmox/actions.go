@@ -114,7 +114,7 @@ func (c *Client) CreateSnapshot(ctx context.Context, kind GuestKind, node string
 }
 
 // DeleteSnapshot DELETE /api2/json/nodes/{node}/{kind}/{vmid}/snapshot/{name}.
-// Returns the UPID. Proxmox does not URL-encode snapname itself — by
+// Returns the UPID. Proxmox does not URL-encode snapname itself; by
 // the time we get here the caller has already validated the name
 // (SnapshotNamePattern), so there is no URL-injection risk.
 func (c *Client) DeleteSnapshot(ctx context.Context, kind GuestKind, node string, vmid int, name string) (string, error) {
@@ -130,7 +130,7 @@ func (c *Client) DeleteSnapshot(ctx context.Context, kind GuestKind, node string
 
 // RollbackSnapshot POST /api2/json/nodes/{node}/{kind}/{vmid}/snapshot/{name}/rollback.
 // Returns the UPID. During rollback Proxmox removes every snapshot
-// taken after this one in the chain — the caller (UI) communicates
+// taken after this one in the chain; the caller (UI) communicates
 // that to the user.
 func (c *Client) RollbackSnapshot(ctx context.Context, kind GuestKind, node string, vmid int, name string) (string, error) {
 	path := fmt.Sprintf("/api2/json/nodes/%s/%s/%d/snapshot/%s/rollback", node, kind, vmid, url.PathEscape(name))
@@ -181,7 +181,7 @@ func (c *Client) CreateVM(ctx context.Context, spec CreateVMSpec) (string, error
 
 // CreateLXCSpec carries the minimum fields for an LXC container
 // create. The Password field holds plaintext credentials at the
-// moment CreateLXC is called — the upstream dispatcher has already
+// moment CreateLXC is called; the upstream dispatcher has already
 // HPKE-decrypted it (#1476). Do not log.
 type CreateLXCSpec struct {
 	Node          string
@@ -224,7 +224,7 @@ func (c *Client) CreateLXC(ctx context.Context, spec CreateLXCSpec) (string, err
 // DeleteGuest DELETE /api2/json/nodes/{node}/{kind}/{vmid}. With
 // `destroyDisks`, unreferenced disks are removed too
 // (`destroy-unreferenced-disks=1`); with `purgeBackups` all backups
-// are wiped (`purge=1`). Proxmox requires the guest to be stopped —
+// are wiped (`purge=1`). Proxmox requires the guest to be stopped ;
 // otherwise the caller gets a 400 propagated.
 func (c *Client) DeleteGuest(ctx context.Context, kind GuestKind, node string, vmid int, destroyDisks, purgeBackups bool) (string, error) {
 	q := url.Values{}
@@ -256,7 +256,7 @@ func boolToFlag(b bool) string {
 
 // SnapshotNamePattern is the same validation Proxmox applies to
 // snapname (`[a-z][a-z0-9_-]+/i` in PVE::JSONSchema; min 2 chars total).
-// Length capped at 40 as a pragmatic cap — Proxmox itself sets no
+// Length capped at 40 as a pragmatic cap; Proxmox itself sets no
 // max. Mismatch = 400 from Proxmox; checking before the roundtrip
 // gives a clearer error in iOS.
 var SnapshotNamePattern = regexp.MustCompile(`^[a-zA-Z][a-zA-Z0-9_-]{1,39}$`)

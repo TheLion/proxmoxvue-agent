@@ -39,22 +39,23 @@ services:
       #   docker compose exec proxmoxvue-agent vi /etc/proxmoxvue-agent/config.yml
       # - agent.log_level_stderr / agent.log_level_file split `docker
       #   logs` verbosity from the on-disk file (defaults: info / debug).
-      # - agent.http.enabled + agent.http.bearer_token expose /health and
-      #   /logs. To reach them from OUTSIDE the container two things are
-      #   needed — a 127.0.0.1 bind is container-loopback only and Docker
-      #   port-forwarding cannot reach it:
+      # - agent.http.enabled and agent.http.bearer_token expose /health
+      #   and /logs. To reach them from OUTSIDE the container two things
+      #   are needed (a 127.0.0.1 bind is container-loopback only and
+      #   Docker port-forwarding cannot reach it):
       #     1. set agent.http.bind to "0.0.0.0:9123" in config.yml
       #     2. add a ports: mapping to this service, e.g.
       #          ports:
       #            - "127.0.0.1:9123:9123"   # host-localhost only
-      #        use "9123:9123" for LAN access — then put a TLS reverse
+      #        use "9123:9123" for LAN access, then put a TLS reverse
       #        proxy in front (the agent speaks plain HTTP).
       #   See the README "HTTP observability" section.
     volumes:
       - proxmoxvue-agent-config:/etc/proxmoxvue-agent
-      # Cache voor de server-driven config (proxmoxvue.app/config/v1.json).
-      # Persistent zodat een korte uitval van proxmoxvue.app niet meteen op
-      # de baked-in default valt — fetcher schakelt dan terug op cache.
+      # Cache for the server-driven config (proxmoxvue.app/config/v1.json).
+      # Persistent so a brief outage of proxmoxvue.app does not immediately
+      # fall through to the baked-in default; the fetcher then falls back
+      # to the cache instead.
       - proxmoxvue-agent-cache:/var/lib/proxmoxvue-agent
 
 volumes:

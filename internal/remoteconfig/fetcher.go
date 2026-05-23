@@ -25,10 +25,10 @@ const (
 	fetchTimeout           = 8 * time.Second
 )
 
-// Config moet **comparable** blijven (alle velden value-types). De
-// Watch/Refresh-logica gebruikt `cfg != active` om te detecteren of een
-// nieuwe fetch een effective-change is. Voeg geen slices/maps toe zonder
-// die check (DeepEqual) te updaten.
+// Config must stay comparable (every field a value type). The
+// Watch/Refresh logic uses `cfg != active` to detect whether a new
+// fetch is an effective change. Do not add slices or maps without
+// updating that check to use reflect.DeepEqual.
 type Config struct {
 	SchemaVersion          int       `json:"schema_version"`
 	SupabaseBaseURL        string    `json:"supabase_base_url"`
@@ -50,7 +50,7 @@ var BakedInDefault = Config{
 
 type Fetcher struct {
 	Endpoint   string
-	CachePath  string // bv. /var/lib/proxmoxvue-agent/remote-config.json
+	CachePath  string // e.g. /var/lib/proxmoxvue-agent/remote-config.json
 	HTTPClient *http.Client
 }
 
@@ -156,9 +156,9 @@ func (f *Fetcher) writeCache(cfg Config) error {
 }
 
 // RefreshLoop runs in the background and periodically writes the cache
-// file from the live endpoint. Callers DO NOT hot-swap mid-flight — a
+// file from the live endpoint. Callers do not hot-swap mid-flight; a
 // config change becomes effective on the next restart. The loop's only
-// job is keeping the cache file warm so a restart picks up the latest.
+// job is to keep the cache file warm so a restart picks up the latest.
 // Returns when ctx is done.
 func (f *Fetcher) RefreshLoop(ctx context.Context, interval time.Duration) {
 	ticker := time.NewTicker(interval)

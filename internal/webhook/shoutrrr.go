@@ -28,7 +28,7 @@ func formatMessage(ev eventdetect.Event) (text, title string) {
 
 // sendShoutrrr delivers text+title to a Shoutrrr URL. CreateSender does
 // the provider-specific URL parse; ServiceRouter.Send returns one error
-// per service — with a single URL that is at most one, which we flatten.
+// per service; with a single URL that is at most one, which we flatten.
 func sendShoutrrr(rawURL, text, title string) error {
 	sender, err := shoutrrr.CreateSender(rawURL)
 	if err != nil {

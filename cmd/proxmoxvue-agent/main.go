@@ -38,7 +38,7 @@ const (
 var version = "dev"
 
 // exitRevoked signals systemd that this failure is permanent for the
-// current session — re-enrollment is required. systemd's Restart=
+// current session and re-enrollment is required. systemd's Restart=
 // configuration can exclude this code so we don't loop.
 const exitRevoked = 78
 
@@ -90,10 +90,10 @@ func runAgent(args []string) {
 
 	// Logging init: a fan-out handler so stderr (docker logs /
 	// journalctl) and the lumberjack-rotated file each get their own
-	// verbosity level (#1637). The config may be missing or corrupt —
-	// that real error surfaces from runtime.Start; for logging we fall
+	// verbosity level (#1637). The config may be missing or corrupt;
+	// that real error surfaces from runtime.Start. For logging we fall
 	// back to the split defaults (stderr=info, file=debug) via the
-	// zero-value config. A present-but-invalid log level / negative
+	// zero-value config. A present-but-invalid log level or negative
 	// logging value is fail-fast (otherwise we'd hide user errors).
 	cfg, cfgErr := config.Load(*configPath)
 	if cfgErr == nil {
@@ -102,11 +102,11 @@ func runAgent(args []string) {
 			os.Exit(1)
 		}
 		// Fill missing defaults and rewrite config.yml on every start so
-		// all keys + inline comments stay visible, even after an
-		// upgrade that introduces new fields/comments. Idempotent when
-		// nothing changes (same bytes, only mtime). On write failure
-		// (e.g. read-only fs): warn but continue — the agent keeps
-		// running with in-memory defaults.
+		// all keys and inline comments stay visible, even after an
+		// upgrade that introduces new fields or comments. Idempotent
+		// when nothing changes (same bytes, only mtime). On write
+		// failure (e.g. read-only fs) we warn and continue; the agent
+		// keeps running with in-memory defaults.
 		config.EnsureDefaults(&cfg)
 		if saveErr := config.Save(*configPath, cfg); saveErr != nil {
 			fmt.Fprintf(os.Stderr, "warn: failed to rewrite config: %v\n", saveErr)
@@ -125,7 +125,7 @@ func runAgent(args []string) {
 	// volume) so the fan-out never has to nil-check a child.
 	var fileHandler slog.Handler = noopHandler{}
 	if probe, err := os.OpenFile(rotation.FilePath, os.O_CREATE|os.O_WRONLY, 0o600); err != nil {
-		fmt.Fprintf(os.Stderr, "log file %s not writable (%v) — stderr-only\n", rotation.FilePath, err)
+		fmt.Fprintf(os.Stderr, "log file %s not writable (%v); falling back to stderr-only\n", rotation.FilePath, err)
 	} else {
 		_ = probe.Close()
 		fileHandler = slog.NewTextHandler(&lumberjack.Logger{
@@ -137,9 +137,10 @@ func runAgent(args []string) {
 	}
 	slog.SetDefault(slog.New(logging.NewFanout(stderrHandler, fileHandler)))
 
-	// Server-driven config: pak Supabase URL/key uit /config/v1.json met
-	// fallback naar cache → baked-in. Een wijziging op het endpoint wordt
-	// pas op de volgende restart effectief — we hot-swappen niet.
+	// Server-driven config: load Supabase URL and key from
+	// /config/v1.json, falling back to the on-disk cache and then to
+	// the baked-in default. A change at the endpoint only takes effect
+	// on the next restart; we do not hot-swap.
 	bootCtx, cancelBoot := context.WithTimeout(context.Background(), 10*time.Second)
 	fetcher := remoteconfig.NewFetcher(*remoteCachePath)
 	rc, source := fetcher.Load(bootCtx)
@@ -151,7 +152,7 @@ func runAgent(args []string) {
 
 	if rc.MinAgentVersion != "" {
 		if !semver.IsValid(version) || !semver.IsValid(rc.MinAgentVersion) {
-			slog.Warn("min_agent_version check skipped — non-semver value(s)",
+			slog.Warn("min_agent_version check skipped: non-semver value(s)",
 				"running", version, "required", rc.MinAgentVersion)
 		} else if semver.Compare(version, rc.MinAgentVersion) < 0 {
 			slog.Error("agent version below min_agent_version, refusing to start",
@@ -167,7 +168,7 @@ func runAgent(args []string) {
 
 	err := runtime.Start(ctx, *configPath, version, rc)
 	if errors.Is(err, supabase.ErrRefreshRevoked) {
-		fmt.Fprintln(os.Stderr, "supabase session revoked — re-enroll with --register")
+		fmt.Fprintln(os.Stderr, "supabase session revoked; re-enroll with --register")
 		os.Exit(exitRevoked)
 	}
 	if err != nil {
@@ -179,7 +180,7 @@ func runAgent(args []string) {
 // noopHandler is a slog.Handler that discards every record. It stands
 // in for the file handler when the log file is not writable, so the
 // fan-out always has two non-nil children. Enabled always returns false
-// so it never claims a level on the fan-out's behalf — the OR in
+// so it never claims a level on the fan-out's behalf; the OR in
 // FanoutHandler.Enabled then reflects only the real stderr handler.
 type noopHandler struct{}
 
@@ -212,10 +213,11 @@ func runRegister(args []string) {
 		os.Exit(1)
 	}
 
-	// Non-destructive merge: load the existing config (proxmox + agent
-	// stay as they were), validate the current log_level, replace only
-	// the Supabase block. On parse error against an existing config:
-	// fail-fast — otherwise we'd silently overwrite user data on a typo.
+	// Non-destructive merge: load the existing config (proxmox and
+	// agent stay as they were), validate the current log_level, and
+	// replace only the Supabase block. A parse error against an
+	// existing config is fail-fast; otherwise we'd silently overwrite
+	// user data on a typo.
 	var cfg config.File
 	if existing, loadErr := config.Load(*configPath); loadErr == nil {
 		cfg = existing
@@ -230,10 +232,10 @@ func runRegister(args []string) {
 		os.Exit(1)
 	}
 
-	// Replace the Supabase block — keep proxmox + agent settings as they
-	// were. Existing private_key (if any) is preserved by EnsurePrivateKey
-	// below; re-register must not rotate the keypair, otherwise already-
-	// encrypted payloads can no longer be decrypted.
+	// Replace the Supabase block. Keep proxmox and agent settings as
+	// they were. Existing private_key (if any) is preserved by
+	// EnsurePrivateKey below; re-register must not rotate the keypair,
+	// otherwise already-encrypted payloads can no longer be decrypted.
 	cfg.Supabase = config.SupabaseConfig{
 		ClusterID:    result.ClusterID,
 		RefreshToken: result.RefreshToken,
@@ -254,7 +256,7 @@ func runRegister(args []string) {
 	}
 
 	// Upload the public key to clusters.public_key so iOS can send
-	// LXC passwords E2E-encrypted (#1476). Failure here is not fatal —
+	// LXC passwords E2E-encrypted (#1476). Failure here is not fatal;
 	// the iOS app then shows "agent update needed" on LXC create and
 	// the user can manually re-run --register or --rotate-key.
 	rc, _ := remoteconfig.NewFetcher(*remoteCachePath).Load(context.Background())
@@ -275,9 +277,9 @@ func runRegister(args []string) {
 	fmt.Println()
 	proxmoxIncomplete := cfg.Proxmox.APIURL == "" || cfg.Proxmox.APITokenSecret == ""
 	if proxmoxIncomplete {
-		// Interactive prompt only on a TTY — scripted/automation
-		// installs (CI, ansible stdin redirected) keep working with
-		// the printed manual-edit instructions instead.
+		// Interactive prompt only on a TTY. Scripted and automation
+		// installs (CI, ansible with stdin redirected) keep working
+		// with the printed manual-edit instructions instead.
 		if isStdinTTY() {
 			if changed := promptProxmoxConfig(&cfg); changed {
 				if err := config.Save(*configPath, cfg); err != nil {
@@ -300,7 +302,7 @@ func runRegister(args []string) {
 		fmt.Println("then: systemctl restart proxmoxvue-agent")
 		return
 	}
-	fmt.Println("Proxmox config is ready — restart the agent:")
+	fmt.Println("Proxmox config is ready. Restart the agent:")
 	fmt.Println("  systemctl restart proxmoxvue-agent  (systemd)")
 	fmt.Println("  or: proxmoxvue-agent --run  (foreground)")
 }
@@ -317,9 +319,9 @@ func isStdinTTY() bool {
 	return (stat.Mode() & os.ModeCharDevice) != 0
 }
 
-// promptProxmoxConfig fills empty Proxmox fields in cfg from interactive
-// stdin input. Already-populated fields are left untouched
-// (non-destructive merge — re-running --register against a partially
+// promptProxmoxConfig fills empty Proxmox fields in cfg from
+// interactive stdin input. Already-populated fields are left untouched
+// (non-destructive merge: re-running --register against a partially
 // configured agent must not wipe an api_token_secret). Returns true
 // when at least one field was filled in, signalling the caller to
 // persist the config.
@@ -373,11 +375,12 @@ func readLine(r *bufio.Reader, prompt string) string {
 	return strings.TrimSpace(line)
 }
 
-// runRotateKey generates a fresh HPKE keypair, persists the private key
-// to config.yml, and uploads the matching public key to
-// clusters.public_key. Existing private key is overwritten — only useful
-// when the operator suspects key compromise or when migrating from a
-// pre-#1476 install where no keypair was ever generated.
+// runRotateKey generates a fresh HPKE keypair, persists the private
+// key to config.yml, and uploads the matching public key to
+// clusters.public_key. The existing private key is overwritten, so this
+// is only useful when the operator suspects key compromise or when
+// migrating from a pre-#1476 install where no keypair was ever
+// generated.
 //
 // Note: rotating the key invalidates all previously-issued ciphertexts.
 // LXC create-passwords are always freshly encrypted by the iOS app, so
@@ -396,7 +399,7 @@ func runRotateKey(args []string) {
 		os.Exit(1)
 	}
 	if cfg.Supabase.ClusterID == "" || cfg.Supabase.RefreshToken == "" {
-		fmt.Fprintln(os.Stderr, "config is missing Supabase enrollment fields — run --register first")
+		fmt.Fprintln(os.Stderr, "config is missing Supabase enrollment fields; run --register first")
 		os.Exit(1)
 	}
 

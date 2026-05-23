@@ -98,7 +98,7 @@ func (c *Client) patchRowReturning(ctx context.Context, path string, body []byte
 	return rows, nil
 }
 
-// patchRow PATCHes with Prefer: return=minimal — no response body needed.
+// patchRow PATCHes with Prefer: return=minimal; no response body needed.
 func (c *Client) patchRow(ctx context.Context, path string, body []byte) error {
 	status, raw, err := c.patchWithAuth(ctx, path, body, "return=minimal")
 	if err != nil {

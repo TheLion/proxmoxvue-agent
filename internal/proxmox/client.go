@@ -84,7 +84,7 @@ func (c *Client) ClusterResources(ctx context.Context) (json.RawMessage, error) 
 }
 
 // ClusterTasks returns the decoded `data` array from
-// /api2/json/cluster/tasks — the recent cluster-wide task feed used by
+// /api2/json/cluster/tasks; the recent cluster-wide task feed used by
 // the backup-failure watcher. Requires Sys.Audit on the API token
 // (PVEAuditor or broader); a minimally-scoped token returns 403.
 //
@@ -103,7 +103,7 @@ func (c *Client) ClusterTasks(ctx context.Context) (json.RawMessage, error) {
 
 // GetRaw performs a generic GET against any Proxmox path and returns
 // the full response body. Used by the read-RPC dispatcher; all path
-// validation happens there (whitelist), not here — this function is a
+// validation happens there (whitelist), not here; this function is a
 // dumb passthrough.
 func (c *Client) GetRaw(ctx context.Context, path string) (json.RawMessage, error) {
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, c.cfg.APIURL+path, nil)
@@ -158,7 +158,7 @@ func (c *Client) getJSON(ctx context.Context, path string, out any) error {
 	return nil
 }
 
-// deleteJSON DELETEs a resource. Used by snapshot.delete — Proxmox
+// deleteJSON DELETEs a resource. Used by snapshot.delete; Proxmox
 // returns a UPID envelope just like the POST endpoints.
 func (c *Client) deleteJSON(ctx context.Context, path string, out any) error {
 	req, err := http.NewRequestWithContext(ctx, http.MethodDelete, c.cfg.APIURL+path, nil)
@@ -191,7 +191,7 @@ func (c *Client) deleteJSON(ctx context.Context, path string, out any) error {
 }
 
 // postForm POSTs a url.Values as an application/x-www-form-urlencoded
-// body — the format Proxmox write endpoints (snapshot, vm-create,
+// body; the format Proxmox write endpoints (snapshot, vm-create,
 // etc.) require.
 func (c *Client) postForm(ctx context.Context, path string, form url.Values, out any) error {
 	body := strings.NewReader(form.Encode())

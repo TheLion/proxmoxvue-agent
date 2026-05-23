@@ -25,7 +25,7 @@ type ReadCommandStore interface {
 }
 
 // readEndpointWhitelist limits which Proxmox paths iOS may call via
-// the read-RPC. Defense in depth — the agent runs with a
+// the read-RPC. Defense in depth; the agent runs with a
 // full-permission API token, so without a whitelist a tampered row
 // could force the agent to read `/access/users` or trigger a password
 // reset.
@@ -126,7 +126,7 @@ func (d *ReadDispatcher) Handle(ctx context.Context, cmd supabase.ReadCommand) e
 
 // buildPath appends query params (from the jsonb column) to endpoint.
 // Params is a flat object {key: stringOrNumber}; nested structures
-// are rejected — Proxmox GETs only use flat query strings.
+// are rejected; Proxmox GETs only use flat query strings.
 func buildPath(endpoint string, params json.RawMessage) (string, error) {
 	if len(params) == 0 || string(params) == "{}" || string(params) == "null" {
 		return endpoint, nil

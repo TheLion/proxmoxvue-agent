@@ -1,13 +1,13 @@
 # Docker
 
-Run the agent in a container instead of via systemd. Same binary, same
-data flow — only the deployment surface differs. Recommended if you
-already run other services in containers, or if you want the agent
+Run the agent in a container instead of via systemd. Same binary and
+same data flow; only the deployment surface differs. Recommended if
+you already run other services in containers, or if you want the agent
 isolated from the host.
 
-> **Status:** the Dockerfile and entrypoint script live in this repo and
-> can be built locally today. A multi-arch image on `ghcr.io` is on the
-> roadmap — until that's published, build the image yourself with the
+> Status: the Dockerfile and entrypoint script live in this repo and
+> can be built locally today. A multi-arch image on `ghcr.io` is on
+> the roadmap; until it's published, build the image yourself with the
 > `Build it yourself` instructions below.
 
 ## Quick start
@@ -37,9 +37,10 @@ On first start the entrypoint:
 1. Detects that `/etc/proxmoxvue-agent/config.yml` is missing
 2. Writes a skeleton config from `PROXMOX_API_URL` / `PROXMOX_API_TOKEN_ID`
    / `PROXMOX_API_TOKEN_SECRET` env vars
-3. Runs `proxmoxvue-agent --register $PROXMOXVUE_ENROLLMENT_CODE` —
-   exchanges the code for a Supabase session, merges the supabase block
-   into the config (preserving the proxmox block we just wrote)
+3. Runs `proxmoxvue-agent --register $PROXMOXVUE_ENROLLMENT_CODE`,
+   which exchanges the code for a Supabase session and merges the
+   supabase block into the config (preserving the proxmox block
+   written above)
 4. Runs `proxmoxvue-agent --run` as PID 1
 
 On subsequent starts the config already exists, so step 1-3 are skipped
@@ -85,10 +86,10 @@ docker restart proxmoxvue-agent
 
 ## Networking
 
-The agent only makes outbound connections — to Supabase (HTTPS + WSS to
-`*.supabase.co:443`) and to your Proxmox API on port 8006. No published
-ports, no inbound firewall rules. If your Docker host sits behind an
-egress firewall, allow `*.supabase.co` on 443.
+The agent only makes outbound connections: to Supabase (HTTPS + WSS to
+`*.supabase.co:443`) and to your Proxmox API on port 8006. No
+published ports, no inbound firewall rules. If your Docker host sits
+behind an egress firewall, allow `*.supabase.co` on 443.
 
 ## Health check
 
@@ -131,7 +132,7 @@ testing, push to a registry or use `--output type=oci`.
 ## Limitations
 
 - One container = one enrolled Proxmox host (same constraint as the
-  systemd install — see [README → Supported platforms](../README.md#supported-platforms)).
+  systemd install; see [README → Supported platforms](../README.md#supported-platforms)).
   Run multiple containers (different volumes, different env vars) to
   manage multiple hosts.
 - `armv7` / 32-bit ARM is not part of the published multi-arch image.

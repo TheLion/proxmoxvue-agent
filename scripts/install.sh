@@ -133,7 +133,7 @@ systemctl daemon-reload
 # Re-attach a real TTY when one is available so --register can prompt
 # interactively for Proxmox credentials. Without this redirect the
 # child process inherits the pipe stdin from `curl | sh`, the
-# isStdinTTY() check returns false, and the prompt is skipped — leaving
+# isStdinTTY() check returns false, and the prompt is skipped, leaving
 # the operator to edit config.yml by hand. Cloud-init / Ansible runs
 # (no /dev/tty) fall back to the non-interactive code path.
 if [ "$UPGRADE_ONLY" -eq 0 ]; then

@@ -11,7 +11,7 @@ import (
 	"time"
 )
 
-// fakeTokenClient returns a Client that does not refresh — handy for
+// fakeTokenClient returns a Client that does not refresh; handy for
 // tests that only want to verify the REST path.
 func fakeTokenClient(t *testing.T, restBase string) *Client {
 	t.Helper()

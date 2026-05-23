@@ -42,7 +42,7 @@ func (c *Client) ClaimReadCommand(ctx context.Context, id int64) (bool, error) {
 // Used by the catch-up flow on (re)connect to recover events that were
 // missed by the Realtime WS (silent disconnect, NAT eviction, etc.).
 // The dispatcher's TTL-check decides whether each row is actually
-// processed or marked expired — this method just hands them over.
+// processed or marked expired; this method just hands them over.
 func (c *Client) PendingReadCommands(ctx context.Context, clusterID string) ([]ReadCommand, error) {
 	path := fmt.Sprintf(
 		"/read_commands?cluster_id=eq.%s&status=eq.pending&select=id,host_id,endpoint,params,status,expires_at&order=id.asc&limit=200",

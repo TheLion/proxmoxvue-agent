@@ -1,5 +1,5 @@
 #!/bin/sh
-# docker-healthcheck.sh — verify the agent's poll loop is still ticking.
+# docker-healthcheck.sh: verify the agent's poll loop is still ticking.
 #
 # The agent touches ${PROXMOXVUE_CONFIG_DIR}/.last-poll on every poll
 # attempt regardless of log level. A stale mtime (>2 min) means the

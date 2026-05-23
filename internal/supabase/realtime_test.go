@@ -230,7 +230,7 @@ func TestSubscribeCommands_JoinRejectedLoopsAndRetries(t *testing.T) {
 		t.Fatal("join never arrived")
 	}
 
-	// Join is rejected — no events should ever come through.
+	// Join is rejected; no events should ever come through.
 	select {
 	case cmd := <-ch:
 		t.Errorf("unexpected command on rejected join: %+v", cmd)

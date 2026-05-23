@@ -9,7 +9,7 @@ import (
 
 // GenericPayload is the JSON body POSTed to a generic-mode (http(s)://)
 // webhook. These field names are a STABLE CONTRACT for Apprise / n8n /
-// PagerDuty-incoming workflows that parse them — any rename or removal
+// PagerDuty-incoming workflows that parse them; any rename or removal
 // counts as a breaking change.
 type GenericPayload struct {
 	Kind       string         `json:"kind"`        // e.g. "node.offline"

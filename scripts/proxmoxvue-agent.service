@@ -14,19 +14,20 @@ Group=root
 NoNewPrivileges=true
 ProtectSystem=strict
 ProtectHome=true
-# /var/log staat expliciet ReadWrite zodat lumberjack de log-file en zijn
-# rotated backups (.1, .2, .gz) in /var/log/ kan schrijven. Nodig omdat
-# ProtectSystem=strict heel /var/log read-only zou maken zonder deze regel.
+# /var/log is explicitly ReadWrite so lumberjack can write the log file
+# and its rotated backups (.1, .2, .gz) to /var/log/. Needed because
+# ProtectSystem=strict would otherwise mount all of /var/log read-only.
 ReadWritePaths=/etc/proxmoxvue-agent /var/log
-# Cache voor de server-driven config (proxmoxvue.app/config/v1.json).
-# StateDirectory creëert /var/lib/proxmoxvue-agent met owner=User automatisch
-# en voegt het impliciet aan ReadWritePaths toe. Persistent over restarts.
+# Cache for the server-driven config (proxmoxvue.app/config/v1.json).
+# StateDirectory creates /var/lib/proxmoxvue-agent with owner=User
+# automatically and adds it to ReadWritePaths implicitly. Persistent
+# across restarts.
 StateDirectory=proxmoxvue-agent
 PrivateTmp=true
-# Single source of truth: agent schrijft direct naar /var/log/proxmoxvue-agent.log
-# via lumberjack. Stdout heeft niets meer; null voorkomt dat journald lege
-# regels accumuleert. Stderr blijft naar journal — daar landen panics en
-# pre-slog fatals.
+# Single source of truth: the agent writes directly to
+# /var/log/proxmoxvue-agent.log via lumberjack. Stdout has nothing left;
+# null prevents journald from accumulating empty lines. Stderr stays on
+# the journal so panics and pre-slog fatals are still captured.
 StandardOutput=null
 StandardError=journal
 
