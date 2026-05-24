@@ -7,6 +7,71 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.3.1] - 2026-05-24
+
+Hardening release — 3 critical + 7 important + 8 nice fixes from the
+2026-05-23 codebase audit. No API or config changes; safe drop-in.
+
+### Fixed
+- **Refresh-token rotation race (C1)**: two concurrent callers hitting
+  an expired access-token both POSTed the same `refresh_token` to
+  Supabase, the second hit `refresh_token_already_used`, and the agent
+  exited with `ErrRefreshRevoked`. `refresh()` is now gated by a
+  `singleflight.Group` so concurrent callers share a single in-flight
+  refresh.
+- **Atomic `config.Save` (C2)**: `os.WriteFile` truncated then wrote,
+  so a crash mid-write left an empty/partial `config.yml` — losing the
+  rotated refresh-token or HPKE private-key irrecoverably. `Save` now
+  writes to a sibling temp file, `fsync`s, then renames.
+- **systemd restart-loop on revoked refresh-token (M1)**: bare
+  `scripts/proxmoxvue-agent.service` was missing
+  `RestartPreventExitStatus=78`. `cp`-deployed agents restart-looped on
+  exit-78 and hammered Supabase auth. `install.sh` already had the
+  directive; the bare unit file now matches.
+- **HTTP `/health` + `/logs` Slowloris hardening (I1)**: ReadHeader /
+  Read / Write / Idle timeouts set on the observability server.
+- **panic-recovery on every long-lived goroutine (I2)**: a panic in a
+  third-party library or on a malformed payload no longer takes the
+  whole agent down. Wrapped 11 goroutine sites across runtime, supabase
+  (realtime + central refresh), and webhook dispatcher.
+- **graceful shutdown for refresh-loop (I3)**: central refresh now uses
+  the parent ctx; SIGTERM mid-refresh cancels the POST instead of
+  delaying shutdown by up to 30s.
+- **Webhook drain on shutdown (I4)**: in-flight Shoutrrr deliveries get
+  a 5s drain window before the agent exits, so a Slack/Teams notification
+  isn't silently dropped.
+- **`io.LimitReader` on every external HTTP response (I5)**: 2 MB cap
+  for metadata endpoints, 16 MB for payload endpoints (resources,
+  snapshots). Prevents OOM on a pathological server response.
+- **Bounded concurrent command handlers (I6)**: catch-up of 200 queued
+  commands previously spawned 200 simultaneous Proxmox connections and
+  could trigger 429s. Capped at 8 via `semaphore.NewWeighted(8)`.
+- **`verify_tls` security default + WARN (M2)**: interactive `--register`
+  default flipped from `N` to `Y`. Startup logs a prominent INSECURE
+  warning when `verify_tls: false` so it's visible in production logs.
+- **Config-mode permission check (M3)**: WARN at start if `config.yml`
+  is group/world-readable — `chmod 0600` protects the refresh-token and
+  HPKE private-key from local users on shared hosts.
+- **`enroll` honours SIGINT (M4)**: `--register` HTTP POST now uses
+  `NewRequestWithContext` so Ctrl-C cancels the request instead of
+  blocking until the 30s timeout.
+- **`read_command` invariant (N6)**: reject `status=done` with `nil`
+  result early — prevents iOS from rendering an empty cluster-view as
+  if it were authoritative.
+
+### Changed
+- **`await-task` poll uses a ticker (N1)**: replaces `time.After` which
+  leaked a timer per iteration on long-running awaits.
+- **Realtime dial-URL var renamed (N4)**: defuses log-shadow risk;
+  the URL embeds the publishable key.
+- **Throttle-cleanup scaling note (N5)**: O(n) per dispatch is fine at
+  homelab scale (hundreds of guests, dozens of webhooks). Documented
+  the limit for future >1000-key deployments.
+- **Preventive redaction note on Proxmox error body (N2)**: today the
+  truncated body cannot leak the API token (auth lives in the header,
+  not the URL), but the note guides future maintainers if an endpoint
+  ever mirrors auth-related fields back.
+
 ## [1.3.0] - 2026-05-22
 
 ### Added
