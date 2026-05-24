@@ -533,7 +533,7 @@ var fieldHeadComments = map[string]string{
 	"proxmox.api_url":             "Proxmox API endpoint, e.g. https://<host>:8006.",
 	"proxmox.api_token_id":        "Token ID in the form user@realm!tokenid.",
 	"proxmox.api_token_secret":    "Token secret (UUID). Treat like a password.",
-	"proxmox.verify_tls":          "Verify TLS cert; false for self-signed PVE certs.",
+	"proxmox.verify_tls":          "Verify TLS cert. Default false for self-signed homelab PVE; set true once Proxmox has a trusted cert — leaving this false exposes the API token to MITM.",
 	"agent":                       "Agent loop + logging settings.",
 	"agent.poll_interval_seconds": "Tick frequency for the snapshot push loop (default 30).",
 	"agent.log_level":             "Legacy single log level; if set, copied to both outputs below. Prefer log_level_stderr/file.",

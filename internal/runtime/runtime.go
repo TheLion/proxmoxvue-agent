@@ -87,6 +87,10 @@ func Start(ctx context.Context, configPath, version string, rc remoteconfig.Conf
 		APITokenSecret: cfg.Proxmox.APITokenSecret,
 		VerifyTLS:      cfg.Proxmox.VerifyTLS,
 	})
+	if !cfg.Proxmox.VerifyTLS {
+		slog.Warn("INSECURE: Proxmox TLS verification disabled — API token vulnerable to man-in-the-middle. Set `proxmox.verify_tls: true` in config.yml once Proxmox has a trusted cert (Let's Encrypt or your CA). Self-signed certs require manually trusting the CA on this host.",
+			"config_path", configPath)
+	}
 
 	// Webhook event-detection (#1512). Wired only when at least one
 	// destination is configured: no Differ, no tasks-watcher ticker,
