@@ -60,7 +60,7 @@ func TestStartRefreshLoop_OnlyOnce(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 	var fired atomic.Int32
-	test := func() { fired.Add(1) }
+	test := func(context.Context) { fired.Add(1) }
 	// Three calls; sync.Once should ensure only one goroutine starts.
 	c.startRefreshLoopFor(ctx, test)
 	c.startRefreshLoopFor(ctx, test)

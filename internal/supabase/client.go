@@ -159,8 +159,11 @@ func (c *Client) startRefreshLoop(ctx context.Context) {
 	c.startRefreshLoopFor(ctx, c.refreshAndPushAll)
 }
 
-// startRefreshLoopFor is the testable form. fn is the per-tick action.
-func (c *Client) startRefreshLoopFor(ctx context.Context, fn func()) {
+// startRefreshLoopFor is the testable form. fn is the per-tick action;
+// it receives the loop's ctx so the in-flight POST to Supabase respects
+// agent shutdown rather than running on context.Background() and
+// delaying graceful exit by up to 30s (I3).
+func (c *Client) startRefreshLoopFor(ctx context.Context, fn func(context.Context)) {
 	c.refreshLoopOnce.Do(func() {
 		go func() {
 			defer recoverLocal("central-refresh")
@@ -171,7 +174,7 @@ func (c *Client) startRefreshLoopFor(ctx context.Context, fn func()) {
 				case <-ctx.Done():
 					return
 				case <-t.C:
-					fn()
+					fn(ctx)
 				}
 			}
 		}()
@@ -182,9 +185,9 @@ func (c *Client) startRefreshLoopFor(ctx context.Context, fn func()) {
 // broadcast an access_token-event to every active sub. Errors per sub
 // are logged but don't stop the broadcast; a dead conn on one sub
 // shouldn't block updates to the others; the read-loop on that sub
-// will close it independently.
-func (c *Client) refreshAndPushAll() {
-	ctx := context.Background()
+// will close it independently. ctx is the loop's ctx (I3): a shutdown
+// mid-refresh cancels the POST instead of running on Background().
+func (c *Client) refreshAndPushAll(ctx context.Context) {
 	freshToken, err := c.refresh(ctx)
 	if err != nil {
 		slog.Warn("central refresh: get fresh token failed", "err", err)
