@@ -23,6 +23,7 @@ import (
 	"github.com/TheLion/proxmoxvue-agent/internal/remoteconfig"
 	"github.com/TheLion/proxmoxvue-agent/internal/supabase"
 	"github.com/TheLion/proxmoxvue-agent/internal/webhook"
+	"golang.org/x/sync/semaphore"
 )
 
 const defaultPollInterval = 30 * time.Second
@@ -30,6 +31,16 @@ const defaultPollInterval = 30 * time.Second
 // tasksWatchInterval is the cadence of the vzdump backup-failure poll.
 // It runs on its own ticker, separate from the snapshot push loop.
 const tasksWatchInterval = 60 * time.Second
+
+// maxConcurrentCommands gates concurrent handleCommand / handleReadCommand
+// invocations across both realtime + catch-up paths. Without this cap a
+// catch-up of 200 queued commands spawns 200 simultaneous Proxmox
+// connections and triggers 429s (I6). 8 is conservative for a homelab
+// host; tune later if needed.
+const maxConcurrentCommands = 8
+
+// commandSlots is the package-level semaphore enforcing maxConcurrentCommands.
+var commandSlots = semaphore.NewWeighted(maxConcurrentCommands)
 
 // Start runs until ctx is cancelled. Returns ErrRefreshRevoked if the
 // Supabase session was revoked, so the caller can exit with a distinct
@@ -249,7 +260,11 @@ func startSupabasePipelines(ctx context.Context, cfg config.File, configPath str
 		slog.Info("commands catch-up", "rows", len(rows))
 		for _, cmd := range rows {
 			cmdCopy := cmd
+			if err := commandSlots.Acquire(cbCtx, 1); err != nil {
+				return // ctx cancelled during shutdown
+			}
 			go func() {
+				defer commandSlots.Release(1)
 				defer RecoverGoroutine("handleCommand-catchup")
 				handleCommand(cbCtx, dispatcher, pve, sb, cfg.Supabase.ClusterID, heartbeatPath, cmdCopy, state)
 			}()
@@ -263,7 +278,11 @@ func startSupabasePipelines(ctx context.Context, cfg config.File, configPath str
 		defer RecoverGoroutine("cmd-channel-loop")
 		for cmd := range cmdCh {
 			cmdCopy := cmd
+			if err := commandSlots.Acquire(ctx, 1); err != nil {
+				return // ctx cancelled during shutdown
+			}
 			go func() {
+				defer commandSlots.Release(1)
 				defer RecoverGoroutine("handleCommand")
 				handleCommand(ctx, dispatcher, pve, sb, cfg.Supabase.ClusterID, heartbeatPath, cmdCopy, state)
 			}()
@@ -285,7 +304,11 @@ func startSupabasePipelines(ctx context.Context, cfg config.File, configPath str
 		slog.Info("read_commands catch-up", "rows", len(rows))
 		for _, cmd := range rows {
 			cmdCopy := cmd
+			if err := commandSlots.Acquire(cbCtx, 1); err != nil {
+				return
+			}
 			go func() {
+				defer commandSlots.Release(1)
 				defer RecoverGoroutine("handleReadCommand-catchup")
 				handleReadCommand(cbCtx, readDispatcher, cmdCopy)
 			}()
@@ -299,7 +322,11 @@ func startSupabasePipelines(ctx context.Context, cfg config.File, configPath str
 		defer RecoverGoroutine("read-channel-loop")
 		for cmd := range readCh {
 			cmdCopy := cmd
+			if err := commandSlots.Acquire(ctx, 1); err != nil {
+				return
+			}
 			go func() {
+				defer commandSlots.Release(1)
 				defer RecoverGoroutine("handleReadCommand")
 				handleReadCommand(ctx, readDispatcher, cmdCopy)
 			}()
