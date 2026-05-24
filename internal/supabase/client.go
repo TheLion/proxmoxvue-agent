@@ -19,6 +19,7 @@ import (
 
 	"github.com/TheLion/proxmoxvue-agent/internal/agentstate"
 	"github.com/coder/websocket"
+	"golang.org/x/sync/singleflight"
 )
 
 // refreshSkew refreshes a few seconds before actual expiry so an
@@ -54,6 +55,12 @@ type Client struct {
 	// starts on the first registerSubscription call and runs for the
 	// lifetime of the agent.
 	refreshLoopOnce sync.Once
+
+	// refreshGroup gates concurrent refresh() calls so two callers
+	// hitting an expired token share a single in-flight POST to Supabase
+	// instead of both spending the same refresh_token and tripping
+	// refresh_token_already_used → ErrRefreshRevoked (C1).
+	refreshGroup singleflight.Group
 
 	// state, when set, receives realtime channel-state transitions for
 	// the agent's /health endpoint (#1635). It is wired once via
@@ -208,7 +215,11 @@ func (c *Client) pushAccessToken(sub *activeSub, token string) error {
 // The agent must exit and be re-enrolled.
 var ErrRefreshRevoked = errors.New("refresh token revoked")
 
-// accessToken returns a valid access token, refreshing if needed.
+// access returns a valid access token, refreshing if needed. Concurrent
+// callers hitting an expired token share a single in-flight refresh()
+// via refreshGroup; without this two callers would both POST the same
+// refresh_token, the second hits `refresh_token_already_used`, and the
+// agent exits with ErrRefreshRevoked (C1).
 func (c *Client) access(ctx context.Context) (string, error) {
 	c.mu.Lock()
 	if c.accessToken != "" && time.Until(c.expiresAt) > refreshSkew {
@@ -217,7 +228,24 @@ func (c *Client) access(ctx context.Context) (string, error) {
 		return token, nil
 	}
 	c.mu.Unlock()
-	return c.refresh(ctx)
+
+	token, err, _ := c.refreshGroup.Do("refresh", func() (any, error) {
+		// Re-check inside the singleflight: a previous winner may
+		// have just refreshed and stored a fresh token; we should
+		// not POST another refresh.
+		c.mu.Lock()
+		if c.accessToken != "" && time.Until(c.expiresAt) > refreshSkew {
+			t := c.accessToken
+			c.mu.Unlock()
+			return t, nil
+		}
+		c.mu.Unlock()
+		return c.refresh(ctx)
+	})
+	if err != nil {
+		return "", err
+	}
+	return token.(string), nil
 }
 
 type refreshResponse struct {
