@@ -176,9 +176,11 @@ func (c *Client) subscribeOnce(ctx context.Context, clusterID, table string, onC
 	dialCtx, dialCancel := context.WithTimeout(ctx, dialTimeout)
 	defer dialCancel()
 
-	url := fmt.Sprintf("%s?apikey=%s&vsn=1.0.0", c.realtimeURL, c.publishableKey)
+	// Named dialURL (N4) so a future slog.Debug refactor cannot
+	// accidentally log it — the URL embeds the publishable key.
+	dialURL := fmt.Sprintf("%s?apikey=%s&vsn=1.0.0", c.realtimeURL, c.publishableKey)
 	slog.Debug("realtime ws dial", "table", table, "url", c.realtimeURL)
-	conn, _, err := websocket.Dial(dialCtx, url, nil)
+	conn, _, err := websocket.Dial(dialCtx, dialURL, nil)
 	if err != nil {
 		return fmt.Errorf("ws dial: %w", err)
 	}
