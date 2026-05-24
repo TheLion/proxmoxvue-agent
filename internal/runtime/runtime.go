@@ -86,6 +86,27 @@ func Start(ctx context.Context, configPath, version string, rc remoteconfig.Conf
 	if len(cfg.Webhooks) > 0 {
 		differ = eventdetect.NewDiffer()
 		webhookDispatcher = webhook.New(cfg.Webhooks, version)
+		// Drain in-flight webhook deliveries on shutdown. Shoutrrr
+		// senders are synchronous and not ctx-aware; a stuck
+		// Slack/Teams TCP-connect could hold systemd's kill-window
+		// past the deadline. 5s hard cap beats either dropping
+		// deliveries silently or hanging forever (I4).
+		defer func() {
+			drainCtx, drainCancel := context.WithTimeout(context.Background(), 5*time.Second)
+			defer drainCancel()
+			done := make(chan struct{})
+			go func() {
+				defer RecoverGoroutine("webhook-drain")
+				webhookDispatcher.Wait()
+				close(done)
+			}()
+			select {
+			case <-done:
+				slog.Info("webhook dispatcher drained")
+			case <-drainCtx.Done():
+				slog.Warn("webhook dispatcher drain timeout — dropping in-flight deliveries")
+			}
+		}()
 	}
 
 	// Fail fast on bad Proxmox creds before we start polling. This
