@@ -141,6 +141,7 @@ func Start(ctx context.Context, configPath, version string, rc remoteconfig.Conf
 			FilePath: cfg.Agent.EffectiveLogRotation().FilePath,
 		}, interval)
 		go func() {
+			defer RecoverGoroutine("agenthttp-server")
 			if err := srv.Run(ctx); err != nil {
 				slog.Error("agent http server stopped", "err", err)
 				cancel()
@@ -223,7 +224,11 @@ func startSupabasePipelines(ctx context.Context, cfg config.File, configPath str
 		}
 		slog.Info("commands catch-up", "rows", len(rows))
 		for _, cmd := range rows {
-			go handleCommand(cbCtx, dispatcher, pve, sb, cfg.Supabase.ClusterID, heartbeatPath, cmd, state)
+			cmdCopy := cmd
+			go func() {
+				defer RecoverGoroutine("handleCommand-catchup")
+				handleCommand(cbCtx, dispatcher, pve, sb, cfg.Supabase.ClusterID, heartbeatPath, cmdCopy, state)
+			}()
 		}
 	}
 	cmdCh, err := sb.SubscribeCommands(ctx, cfg.Supabase.ClusterID, cmdCatchUp)
@@ -231,8 +236,13 @@ func startSupabasePipelines(ctx context.Context, cfg config.File, configPath str
 		return fmt.Errorf("subscribe commands: %w", err)
 	}
 	go func() {
+		defer RecoverGoroutine("cmd-channel-loop")
 		for cmd := range cmdCh {
-			go handleCommand(ctx, dispatcher, pve, sb, cfg.Supabase.ClusterID, heartbeatPath, cmd, state)
+			cmdCopy := cmd
+			go func() {
+				defer RecoverGoroutine("handleCommand")
+				handleCommand(ctx, dispatcher, pve, sb, cfg.Supabase.ClusterID, heartbeatPath, cmdCopy, state)
+			}()
 		}
 	}()
 
@@ -250,7 +260,11 @@ func startSupabasePipelines(ctx context.Context, cfg config.File, configPath str
 		}
 		slog.Info("read_commands catch-up", "rows", len(rows))
 		for _, cmd := range rows {
-			go handleReadCommand(cbCtx, readDispatcher, cmd)
+			cmdCopy := cmd
+			go func() {
+				defer RecoverGoroutine("handleReadCommand-catchup")
+				handleReadCommand(cbCtx, readDispatcher, cmdCopy)
+			}()
 		}
 	}
 	readCh, err := sb.SubscribeReadCommands(ctx, cfg.Supabase.ClusterID, readCatchUp)
@@ -258,8 +272,13 @@ func startSupabasePipelines(ctx context.Context, cfg config.File, configPath str
 		return fmt.Errorf("subscribe read_commands: %w", err)
 	}
 	go func() {
+		defer RecoverGoroutine("read-channel-loop")
 		for cmd := range readCh {
-			go handleReadCommand(ctx, readDispatcher, cmd)
+			cmdCopy := cmd
+			go func() {
+				defer RecoverGoroutine("handleReadCommand")
+				handleReadCommand(ctx, readDispatcher, cmdCopy)
+			}()
 		}
 	}()
 

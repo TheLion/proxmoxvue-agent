@@ -66,6 +66,7 @@ func (c *Client) SubscribeCommands(ctx context.Context, clusterID string, onConn
 	out := make(chan Command, 16)
 	raw := c.subscribeTable(ctx, clusterID, "commands", onConnected)
 	go func() {
+		defer recoverLocal("realtime-commands-decode")
 		defer close(out)
 		for r := range raw {
 			var cmd Command
@@ -90,6 +91,7 @@ func (c *Client) SubscribeReadCommands(ctx context.Context, clusterID string, on
 	out := make(chan ReadCommand, 16)
 	raw := c.subscribeTable(ctx, clusterID, "read_commands", onConnected)
 	go func() {
+		defer recoverLocal("realtime-read_commands-decode")
 		defer close(out)
 		for r := range raw {
 			var cmd ReadCommand
@@ -312,6 +314,7 @@ func (c *Client) subscribeOnce(ctx context.Context, clusterID, table string, onC
 	defer cancel()
 
 	go func() {
+		defer recoverLocal("realtime-heartbeat")
 		t := time.NewTicker(heartbeatInterval)
 		defer t.Stop()
 		for {

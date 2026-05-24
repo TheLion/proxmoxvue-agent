@@ -8,12 +8,25 @@ import (
 	"io"
 	"log/slog"
 	"net/http"
+	"runtime/debug"
 	"sync"
 	"time"
 
 	"github.com/TheLion/proxmoxvue-agent/internal/config"
 	"github.com/TheLion/proxmoxvue-agent/internal/eventdetect"
 )
+
+// recoverDelivery is the per-package twin of runtime.RecoverGoroutine,
+// kept local to avoid an import cycle through runtime. A Shoutrrr sender
+// panicking on a malformed URL or auth-field would otherwise take the
+// whole agent down (I2).
+func recoverDelivery() {
+	if r := recover(); r != nil {
+		slog.Error("webhook delivery panic recovered",
+			"panic", fmt.Sprintf("%v", r),
+			"stack", string(debug.Stack()))
+	}
+}
 
 // defaultThrottleWindow is the minimum gap between two notifications
 // for the same (target, kind, subject). 5 minutes is a deliberate
@@ -96,6 +109,7 @@ func (d *Dispatcher) Dispatch(ctx context.Context, ev eventdetect.Event) {
 		d.wg.Add(1)
 		go func() {
 			defer d.wg.Done()
+			defer recoverDelivery()
 			d.deliver(ctx, h, ev)
 		}()
 	}

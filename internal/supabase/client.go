@@ -13,6 +13,7 @@ import (
 	"log/slog"
 	"net/http"
 	"net/url"
+	"runtime/debug"
 	"strings"
 	"sync"
 	"time"
@@ -21,6 +22,20 @@ import (
 	"github.com/coder/websocket"
 	"golang.org/x/sync/singleflight"
 )
+
+// recoverLocal is the supabase-package twin of runtime.RecoverGoroutine.
+// Defined locally to avoid an import cycle (supabase → runtime → supabase).
+// Wrap every long-lived goroutine in this package with `defer recoverLocal("…")`
+// so a panic in third-party code (websocket lib, JSON decoder on a malformed
+// payload) doesn't take the agent down (I2).
+func recoverLocal(name string) {
+	if r := recover(); r != nil {
+		slog.Error("goroutine panic recovered (supabase)",
+			"goroutine", name,
+			"panic", fmt.Sprintf("%v", r),
+			"stack", string(debug.Stack()))
+	}
+}
 
 // refreshSkew refreshes a few seconds before actual expiry so an
 // in-flight REST call never starts with a token that expires mid-flight.
@@ -148,6 +163,7 @@ func (c *Client) startRefreshLoop(ctx context.Context) {
 func (c *Client) startRefreshLoopFor(ctx context.Context, fn func()) {
 	c.refreshLoopOnce.Do(func() {
 		go func() {
+			defer recoverLocal("central-refresh")
 			t := time.NewTicker(centralRefreshInterval)
 			defer t.Stop()
 			for {
