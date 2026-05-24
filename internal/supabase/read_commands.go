@@ -63,6 +63,13 @@ func (c *Client) PendingReadCommands(ctx context.Context, clusterID string) ([]R
 // failed, result is ignored and the caller is expected to set
 // errMsg; result may be nil.
 func (c *Client) CompleteReadCommand(ctx context.Context, id int64, status string, result json.RawMessage, errMsg string) error {
+	// Invariant (N6): a successful read must carry a payload. Without
+	// this guard a caller that forgets the result would write
+	// status=done with a NULL result column and iOS would render an
+	// empty cluster view as if it were authoritative.
+	if status == "done" && result == nil {
+		return fmt.Errorf("read-command %d: status=done requires non-nil result", id)
+	}
 	body := map[string]any{
 		"status":       status,
 		"completed_at": time.Now().UTC().Format(time.RFC3339Nano),
