@@ -9,6 +9,11 @@ Type=simple
 ExecStart=/usr/local/bin/proxmoxvue-agent run
 Restart=on-failure
 RestartSec=5
+# ErrRefreshRevoked exits with 78 (sysexits.h EX_CONFIG). Without this,
+# systemd would restart-loop the agent hammering Supabase auth — leave it
+# dead so the operator notices and runs `proxmoxvue-agent --register`.
+# Mirrors install.sh:108 for cp-deployed units (M1).
+RestartPreventExitStatus=78
 User=root
 Group=root
 NoNewPrivileges=true
