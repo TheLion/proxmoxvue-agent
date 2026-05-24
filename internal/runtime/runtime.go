@@ -115,7 +115,10 @@ func Start(ctx context.Context, configPath, version string, rc remoteconfig.Conf
 	// when webhooks are configured; shares the dispatcher with the
 	// snapshot-loop differ.
 	if webhookDispatcher != nil {
-		go runTasksWatcher(ctx, eventdetect.NewTasksWatcher(pve), webhookDispatcher)
+		go func() {
+			defer RecoverGoroutine("tasks-watcher")
+			runTasksWatcher(ctx, eventdetect.NewTasksWatcher(pve), webhookDispatcher)
+		}()
 	}
 
 	interval := defaultPollInterval

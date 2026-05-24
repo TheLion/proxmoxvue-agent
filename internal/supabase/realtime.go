@@ -115,7 +115,10 @@ func (c *Client) SubscribeReadCommands(ctx context.Context, clusterID string, on
 // ctx is cancelled.
 func (c *Client) subscribeTable(ctx context.Context, clusterID, table string, onConnected OnConnectedFunc) <-chan json.RawMessage {
 	out := make(chan json.RawMessage, 16)
-	go c.runSubscription(ctx, clusterID, table, onConnected, out)
+	go func() {
+		defer recoverLocal("realtime-run-subscription-" + table)
+		c.runSubscription(ctx, clusterID, table, onConnected, out)
+	}()
 	return out
 }
 
@@ -268,7 +271,10 @@ func (c *Client) subscribeOnce(ctx context.Context, clusterID, table string, onC
 	// own goroutine so it can't stall the read-loop; the dispatcher's
 	// atomic claim handles the race with concurrent Realtime delivery.
 	if onConnected != nil {
-		go onConnected(ctx)
+		go func() {
+			defer recoverLocal("realtime-onConnected-" + table)
+			onConnected(ctx)
+		}()
 	}
 
 	// Track presence: without an explicit track frame iOS doesn't see
