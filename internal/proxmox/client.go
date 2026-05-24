@@ -127,6 +127,11 @@ func (c *Client) GetRaw(ctx context.Context, path string) (json.RawMessage, erro
 		return nil, fmt.Errorf("read response: %w", err)
 	}
 	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
+		// NOTE (N2): we embed truncated response body in errors for
+		// diagnostics. Proxmox auth lives in the Authorization header,
+		// NOT the URL, so this path does not leak tokens today. If
+		// you add an endpoint that mirrors auth-related fields back in
+		// the response body, redact before truncate.
 		return nil, fmt.Errorf("status %d: %s", resp.StatusCode, truncate(string(body), 200))
 	}
 	return body, nil
