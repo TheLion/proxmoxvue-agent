@@ -356,9 +356,11 @@ func promptProxmoxConfig(cfg *config.File) bool {
 		}
 	}
 	if freshInstall && changed {
-		v := readLine(reader, "  verify_tls (y/N) [N for self-signed homelab certs]: ")
-		v = strings.ToLower(v)
-		cfg.Proxmox.VerifyTLS = v == "y" || v == "yes"
+		v := readLine(reader, "  verify_tls (Y/n) [Y = secure; N = accept self-signed homelab certs]: ")
+		v = strings.ToLower(strings.TrimSpace(v))
+		// Default-secure (M2): empty input = Y. Operator must explicitly
+		// type "n" to disable TLS verification.
+		cfg.Proxmox.VerifyTLS = v == "" || v == "y" || v == "yes"
 	}
 	return changed
 }
