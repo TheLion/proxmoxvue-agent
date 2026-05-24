@@ -121,6 +121,11 @@ func (d *Dispatcher) Wait() { d.wg.Wait() }
 
 // cleanupLocked drops throttle entries older than twice the window so
 // the map cannot grow without bound. Caller must hold d.mu.
+//
+// Complexity: O(n) per Dispatch where n = throttle-table size. At
+// homelab scale (hundreds of guests × handful of webhooks) this is
+// fine. For deployments with >1000 active throttle keys, switch to a
+// time-bucket eviction strategy (N5).
 func (d *Dispatcher) cleanupLocked(now time.Time) {
 	for k, t := range d.seen {
 		if now.Sub(t) > 2*d.window {
