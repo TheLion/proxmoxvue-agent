@@ -484,9 +484,10 @@ func validateConfig(cfg config.File) (config.Mode, error) {
 	return mode, nil
 }
 
-// persistRefreshTo returns a PersistRefreshFunc that atomically rewrites
-// config.yml with the rotated refresh token. Write-to-temp + rename
-// keeps the file valid even if the agent crashes mid-write.
+// persistRefreshTo returns a PersistRefreshFunc that updates the
+// supabase.refresh_token field in the on-disk config. config.Save is
+// itself atomic (temp + fsync + rename, see C2), so this is a thin
+// wrapper: reload, mutate, save.
 func persistRefreshTo(path string) supabase.PersistRefreshFunc {
 	return func(newToken string) error {
 		current, err := config.Load(path)
@@ -494,26 +495,8 @@ func persistRefreshTo(path string) supabase.PersistRefreshFunc {
 			return fmt.Errorf("reload config: %w", err)
 		}
 		current.Supabase.RefreshToken = newToken
-
-		dir := filepath.Dir(path)
-		tmp, err := os.CreateTemp(dir, ".config-*.yml")
-		if err != nil {
-			return fmt.Errorf("create temp: %w", err)
-		}
-		tmpPath := tmp.Name()
-		tmp.Close()
-
-		if err := config.Save(tmpPath, current); err != nil {
-			os.Remove(tmpPath)
-			return err
-		}
-		if err := os.Chmod(tmpPath, 0o600); err != nil {
-			os.Remove(tmpPath)
-			return fmt.Errorf("chmod temp: %w", err)
-		}
-		if err := os.Rename(tmpPath, path); err != nil {
-			os.Remove(tmpPath)
-			return fmt.Errorf("rename temp: %w", err)
+		if err := config.Save(path, current); err != nil {
+			return fmt.Errorf("save refresh token: %w", err)
 		}
 		return nil
 	}

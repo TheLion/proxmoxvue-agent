@@ -11,6 +11,7 @@ import (
 	"net"
 	"net/url"
 	"os"
+	"path/filepath"
 	"strings"
 
 	"github.com/containrrr/shoutrrr"
@@ -579,6 +580,11 @@ func annotateComments(n *yaml.Node, prefix string) {
 	}
 }
 
+// Save writes the config atomically: write to a sibling temp file with
+// 0600, fsync, then rename. A crash/SIGKILL/power-cut in the middle
+// leaves the original intact rather than truncating it. Required by
+// C2 — without this, a crash during a refresh-token or HPKE
+// private-key persist loses irrecoverable secrets.
 func Save(path string, f File) error {
 	var root yaml.Node
 	if err := root.Encode(f); err != nil {
@@ -590,8 +596,34 @@ func Save(path string, f File) error {
 		return fmt.Errorf("marshal: %w", err)
 	}
 	full := append([]byte(configHeader), data...)
-	if err := os.WriteFile(path, full, 0o600); err != nil {
-		return fmt.Errorf("write %s: %w", path, err)
+
+	dir := filepath.Dir(path)
+	tmp, err := os.CreateTemp(dir, ".config-*.yml.tmp")
+	if err != nil {
+		return fmt.Errorf("create temp in %s: %w", dir, err)
+	}
+	tmpPath := tmp.Name()
+	if _, err := tmp.Write(full); err != nil {
+		tmp.Close()
+		os.Remove(tmpPath)
+		return fmt.Errorf("write temp: %w", err)
+	}
+	if err := tmp.Sync(); err != nil {
+		tmp.Close()
+		os.Remove(tmpPath)
+		return fmt.Errorf("fsync temp: %w", err)
+	}
+	if err := tmp.Close(); err != nil {
+		os.Remove(tmpPath)
+		return fmt.Errorf("close temp: %w", err)
+	}
+	if err := os.Chmod(tmpPath, 0o600); err != nil {
+		os.Remove(tmpPath)
+		return fmt.Errorf("chmod temp: %w", err)
+	}
+	if err := os.Rename(tmpPath, path); err != nil {
+		os.Remove(tmpPath)
+		return fmt.Errorf("rename temp to %s: %w", path, err)
 	}
 	return nil
 }
