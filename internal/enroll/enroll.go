@@ -5,6 +5,7 @@ package enroll
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -35,7 +36,10 @@ type response struct {
 	Error        string `json:"error"`
 }
 
-func Run(opts Options) (*Result, error) {
+// Run executes the enrollment exchange. ctx cancels the in-flight POST
+// (M4): without it a SIGINT during the 30s timeout window leaves the
+// caller blocked until the deadline.
+func Run(ctx context.Context, opts Options) (*Result, error) {
 	endpoint := fmt.Sprintf("https://%s.supabase.co/functions/v1/enroll-agent", opts.ProjectRef)
 
 	body, err := json.Marshal(map[string]string{"code": opts.Code})
@@ -43,7 +47,7 @@ func Run(opts Options) (*Result, error) {
 		return nil, fmt.Errorf("marshal request: %w", err)
 	}
 
-	req, err := http.NewRequest("POST", endpoint, bytes.NewReader(body))
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, endpoint, bytes.NewReader(body))
 	if err != nil {
 		return nil, fmt.Errorf("build request: %w", err)
 	}

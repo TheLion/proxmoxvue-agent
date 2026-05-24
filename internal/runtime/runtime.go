@@ -64,6 +64,14 @@ func Start(ctx context.Context, configPath, version string, rc remoteconfig.Conf
 	}
 	if info, statErr := os.Stat(configPath); statErr == nil {
 		slog.Debug("config loaded", "path", configPath, "mtime", info.ModTime().UTC().Format(time.RFC3339), "size", info.Size())
+		// Mode-check (M3): config.yml contains refresh_token + private_key.
+		// Group/world-readable means any local user can exfiltrate them.
+		// WARN rather than refuse so existing operators are nudged, not blocked.
+		mode := info.Mode().Perm()
+		if mode&0o077 != 0 {
+			slog.Warn("INSECURE: config.yml is world/group-readable — run `chmod 0600` to protect refresh_token and HPKE private_key",
+				"path", configPath, "mode", fmt.Sprintf("%04o", mode))
+		}
 	}
 	mode, err := validateConfig(cfg)
 	if err != nil {

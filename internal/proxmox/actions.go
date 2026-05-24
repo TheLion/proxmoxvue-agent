@@ -291,6 +291,11 @@ func (c *Client) TaskStatus(ctx context.Context, node, upid string) (TaskStatus,
 func (c *Client) AwaitTaskCompletion(ctx context.Context, node, upid string, timeout time.Duration) (TaskStatus, error) {
 	const pollInterval = 500 * time.Millisecond
 	deadline := time.Now().Add(timeout)
+	// Ticker (N1): each time.After allocation leaks until it fires.
+	// Long-running awaits then accumulate hundreds of pending timers in
+	// the runtime heap. Single reused ticker is the idiomatic fix.
+	ticker := time.NewTicker(pollInterval)
+	defer ticker.Stop()
 	tick := 0
 	for {
 		st, err := c.TaskStatus(ctx, node, upid)
@@ -307,7 +312,7 @@ func (c *Client) AwaitTaskCompletion(ctx context.Context, node, upid string, tim
 		select {
 		case <-ctx.Done():
 			return st, ctx.Err()
-		case <-time.After(pollInterval):
+		case <-ticker.C:
 		}
 		tick++
 	}

@@ -204,7 +204,9 @@ func runRegister(args []string) {
 	}
 	code := fs.Arg(0)
 
-	result, err := enroll.Run(enroll.Options{
+	enrollCtx, enrollCancel := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
+	defer enrollCancel()
+	result, err := enroll.Run(enrollCtx, enroll.Options{
 		Code:       code,
 		ProjectRef: *projectRef,
 	})
