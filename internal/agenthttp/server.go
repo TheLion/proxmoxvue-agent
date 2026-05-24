@@ -69,7 +69,16 @@ func (s *Server) Run(ctx context.Context) error {
 	mux.HandleFunc("/health", s.requireAuth(s.handleHealth))
 	mux.HandleFunc("/logs", s.requireAuth(s.handleLogs))
 
-	srv := &http.Server{Addr: s.bind, Handler: mux}
+	srv := &http.Server{
+		Addr:    s.bind,
+		Handler: mux,
+		// Slowloris hardening (I1). /logs may tail for a few seconds so
+		// WriteTimeout is generous; the rest are tight defaults.
+		ReadHeaderTimeout: 5 * time.Second,
+		ReadTimeout:       10 * time.Second,
+		WriteTimeout:      30 * time.Second,
+		IdleTimeout:       60 * time.Second,
+	}
 	go func() {
 		<-ctx.Done()
 		shCtx, cancel := context.WithTimeout(context.Background(), shutdownTimeout)
