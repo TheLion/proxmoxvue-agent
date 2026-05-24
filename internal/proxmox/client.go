@@ -17,6 +17,8 @@ import (
 	"net/url"
 	"strings"
 	"time"
+
+	"github.com/TheLion/proxmoxvue-agent/internal/httpx"
 )
 
 type Config struct {
@@ -120,7 +122,7 @@ func (c *Client) GetRaw(ctx context.Context, path string) (json.RawMessage, erro
 	defer resp.Body.Close()
 	slog.Debug("proxmox HTTP", "method", req.Method, "url", req.URL.String(), "status", resp.StatusCode)
 
-	body, err := io.ReadAll(resp.Body)
+	body, err := io.ReadAll(io.LimitReader(resp.Body, httpx.MaxBodyBytesMetadata))
 	if err != nil {
 		return nil, fmt.Errorf("read response: %w", err)
 	}
@@ -145,7 +147,9 @@ func (c *Client) getJSON(ctx context.Context, path string, out any) error {
 	defer resp.Body.Close()
 	slog.Debug("proxmox HTTP", "method", req.Method, "url", req.URL.String(), "status", resp.StatusCode)
 
-	body, err := io.ReadAll(resp.Body)
+	// Payload cap (16MB): getJSON serves /cluster/resources which can
+	// be sizeable on big clusters. Metadata cap would be too tight here.
+	body, err := io.ReadAll(io.LimitReader(resp.Body, httpx.MaxBodyBytesPayload))
 	if err != nil {
 		return fmt.Errorf("read response: %w", err)
 	}
@@ -175,7 +179,7 @@ func (c *Client) deleteJSON(ctx context.Context, path string, out any) error {
 	defer resp.Body.Close()
 	slog.Debug("proxmox HTTP", "method", req.Method, "url", req.URL.String(), "status", resp.StatusCode)
 
-	raw, err := io.ReadAll(resp.Body)
+	raw, err := io.ReadAll(io.LimitReader(resp.Body, httpx.MaxBodyBytesMetadata))
 	if err != nil {
 		return fmt.Errorf("read response: %w", err)
 	}
@@ -210,7 +214,7 @@ func (c *Client) postForm(ctx context.Context, path string, form url.Values, out
 	defer resp.Body.Close()
 	slog.Debug("proxmox HTTP", "method", req.Method, "url", req.URL.String(), "status", resp.StatusCode)
 
-	raw, err := io.ReadAll(resp.Body)
+	raw, err := io.ReadAll(io.LimitReader(resp.Body, httpx.MaxBodyBytesMetadata))
 	if err != nil {
 		return fmt.Errorf("read response: %w", err)
 	}
@@ -244,7 +248,7 @@ func (c *Client) postJSON(ctx context.Context, path string, body []byte, out any
 	defer resp.Body.Close()
 	slog.Debug("proxmox HTTP", "method", req.Method, "url", req.URL.String(), "status", resp.StatusCode)
 
-	raw, err := io.ReadAll(resp.Body)
+	raw, err := io.ReadAll(io.LimitReader(resp.Body, httpx.MaxBodyBytesMetadata))
 	if err != nil {
 		return fmt.Errorf("read response: %w", err)
 	}

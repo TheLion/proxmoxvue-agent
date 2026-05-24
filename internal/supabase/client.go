@@ -19,6 +19,7 @@ import (
 	"time"
 
 	"github.com/TheLion/proxmoxvue-agent/internal/agentstate"
+	"github.com/TheLion/proxmoxvue-agent/internal/httpx"
 	"github.com/coder/websocket"
 	"golang.org/x/sync/singleflight"
 )
@@ -300,7 +301,7 @@ func (c *Client) refresh(ctx context.Context) (string, error) {
 	}
 	defer resp.Body.Close()
 
-	raw, err := io.ReadAll(resp.Body)
+	raw, err := io.ReadAll(io.LimitReader(resp.Body, httpx.MaxBodyBytesMetadata))
 	if err != nil {
 		return "", fmt.Errorf("read refresh response: %w", err)
 	}

@@ -8,6 +8,8 @@ import (
 	"io"
 	"net/http"
 	"time"
+
+	"github.com/TheLion/proxmoxvue-agent/internal/httpx"
 )
 
 // Command is one row from public.commands as the agent needs it.
@@ -127,7 +129,7 @@ func (c *Client) patchWithAuth(ctx context.Context, path string, body []byte, pr
 			return 0, nil, fmt.Errorf("do request: %w", err)
 		}
 		defer resp.Body.Close()
-		raw, _ := io.ReadAll(resp.Body)
+		raw, _ := io.ReadAll(io.LimitReader(resp.Body, httpx.MaxBodyBytesMetadata))
 		return resp.StatusCode, raw, nil
 	}
 

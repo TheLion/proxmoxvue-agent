@@ -8,6 +8,8 @@ import (
 	"io"
 	"log/slog"
 	"net/http"
+
+	"github.com/TheLion/proxmoxvue-agent/internal/httpx"
 )
 
 // PushSnapshot inserts a single row into public.status_snapshots.
@@ -45,7 +47,7 @@ func (c *Client) getRows(ctx context.Context, path string) ([]byte, error) {
 			return 0, nil, fmt.Errorf("do request: %w", err)
 		}
 		defer resp.Body.Close()
-		raw, _ := io.ReadAll(resp.Body)
+		raw, _ := io.ReadAll(io.LimitReader(resp.Body, httpx.MaxBodyBytesMetadata))
 		return resp.StatusCode, raw, nil
 	}
 
@@ -96,7 +98,7 @@ func (c *Client) postRow(ctx context.Context, path string, body []byte) error {
 		if resp.StatusCode >= 200 && resp.StatusCode < 300 {
 			return resp.StatusCode, "", nil
 		}
-		raw, _ := io.ReadAll(resp.Body)
+		raw, _ := io.ReadAll(io.LimitReader(resp.Body, httpx.MaxBodyBytesMetadata))
 		return resp.StatusCode, string(raw), nil
 	}
 

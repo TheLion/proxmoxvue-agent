@@ -10,6 +10,8 @@ import (
 	"io"
 	"net/http"
 	"time"
+
+	"github.com/TheLion/proxmoxvue-agent/internal/httpx"
 )
 
 type Options struct {
@@ -54,7 +56,7 @@ func Run(opts Options) (*Result, error) {
 	}
 	defer resp.Body.Close()
 
-	raw, err := io.ReadAll(resp.Body)
+	raw, err := io.ReadAll(io.LimitReader(resp.Body, httpx.MaxBodyBytesMetadata))
 	if err != nil {
 		return nil, fmt.Errorf("read response: %w", err)
 	}
