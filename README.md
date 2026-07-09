@@ -28,7 +28,7 @@
   <a href="https://github.com/TheLion/proxmoxvue-agent/releases"><img alt="Release" src="https://img.shields.io/github/v/release/TheLion/proxmoxvue-agent?color=blue"></a>
   <a href="https://github.com/TheLion/proxmoxvue-agent/commits/main"><img alt="Last commit" src="https://img.shields.io/github/last-commit/TheLion/proxmoxvue-agent"></a>
   <a href="https://github.com/TheLion/proxmoxvue-agent"><img alt="Code size" src="https://img.shields.io/github/languages/code-size/TheLion/proxmoxvue-agent"></a>
-  <a href="LICENSE"><img alt="License" src="https://img.shields.io/github/license/TheLion/proxmoxvue-agent"></a>
+  <a href="LICENSE"><img alt="License" src="https://img.shields.io/badge/license-MIT-green"></a>
 </p>
 
 ---
