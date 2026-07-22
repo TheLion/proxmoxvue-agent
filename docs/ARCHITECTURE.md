@@ -78,7 +78,7 @@ reaches a second, independent destination.
 ## Bootstrap (remote-config)
 
 Before the data flow above kicks in, the agent fetches a small JSON
-config from `https://proxmoxvue.app/config/v1.json` to learn which
+config from `https://apps.mjconsultancy.nl/proxmoxvue/config/v1.json` to learn which
 Supabase project to talk to. The endpoint returns:
 
 | Field | Meaning |

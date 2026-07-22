@@ -23,7 +23,7 @@ ProtectHome=true
 # and its rotated backups (.1, .2, .gz) to /var/log/. Needed because
 # ProtectSystem=strict would otherwise mount all of /var/log read-only.
 ReadWritePaths=/etc/proxmoxvue-agent /var/log
-# Cache for the server-driven config (proxmoxvue.app/config/v1.json).
+# Cache for the server-driven config (apps.mjconsultancy.nl/proxmoxvue/config/v1.json).
 # StateDirectory creates /var/lib/proxmoxvue-agent with owner=User
 # automatically and adds it to ReadWritePaths implicitly. Persistent
 # across restarts.

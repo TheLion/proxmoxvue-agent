@@ -131,7 +131,7 @@ up-front, or who maintain the file via configuration management.
 | `private_key` | X25519 private key (base64) used for HPKE-decrypt of LXC create-passwords. Generated at `--register`. Treat as a secret. Use `--rotate-key` to replace it. |
 
 The Supabase URL and publishable API key are not in `config.yml`. They
-are fetched at startup from `https://proxmoxvue.app/config/v1.json`
+are fetched at startup from `https://apps.mjconsultancy.nl/proxmoxvue/config/v1.json`
 and cached at `/var/lib/proxmoxvue-agent/remote-config.json`. See
 [ARCHITECTURE.md → Bootstrap (remote-config)](ARCHITECTURE.md#bootstrap-remote-config)
 for the rationale and lookup priority.
@@ -173,7 +173,7 @@ sudo systemctl restart proxmoxvue-agent
 | Flag | Default | Description |
 |---|---|---|
 | `--config PATH` | `/etc/proxmoxvue-agent/config.yml` | Path to the YAML config file. |
-| `--remote-config-cache PATH` | `/var/lib/proxmoxvue-agent/remote-config.json` | Cached startup-config (Supabase URL/key/min version). Survives `proxmoxvue.app` being unreachable at boot. |
+| `--remote-config-cache PATH` | `/var/lib/proxmoxvue-agent/remote-config.json` | Cached startup-config (Supabase URL/key/min version). Survives `apps.mjconsultancy.nl` being unreachable at boot. |
 | `--register CODE` | — | One-shot enrollment. Asks for Proxmox API URL/token interactively, writes `config.yml`, exits. |
 | `--rotate-key` | — | Generates a new HPKE keypair, uploads the public half, exits. |
 | `--version` | — | Print version (set via ldflags in release builds). |

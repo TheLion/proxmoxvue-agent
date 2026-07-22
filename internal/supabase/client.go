@@ -48,7 +48,7 @@ const refreshSkew = 30 * time.Second
 type PersistRefreshFunc func(newRefreshToken string) error
 
 type Client struct {
-	baseURL        string // e.g. "https://api.proxmoxvue.app", no trailing slash
+	baseURL        string // e.g. "https://<ref>.supabase.co", no trailing slash
 	publishableKey string
 	httpClient     *http.Client
 	persist        PersistRefreshFunc

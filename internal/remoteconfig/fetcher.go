@@ -20,7 +20,7 @@ import (
 )
 
 const (
-	DefaultEndpoint        = "https://proxmoxvue.app/config/v1.json"
+	DefaultEndpoint        = "https://apps.mjconsultancy.nl/proxmoxvue/config/v1.json"
 	DefaultRefreshInterval = 6 * time.Hour
 	fetchTimeout           = 8 * time.Second
 )

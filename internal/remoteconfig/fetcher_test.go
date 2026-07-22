@@ -14,7 +14,7 @@ import (
 func TestLoad_LiveSucceeds(t *testing.T) {
 	want := Config{
 		SchemaVersion:          1,
-		SupabaseBaseURL:        "https://api.proxmoxvue.app",
+		SupabaseBaseURL:        "https://api.example.com",
 		SupabasePublishableKey: "sb_publishable_test",
 		IssuedAt:               time.Date(2026, 5, 8, 12, 0, 0, 0, time.UTC),
 	}

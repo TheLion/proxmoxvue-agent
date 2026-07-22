@@ -52,8 +52,8 @@ services:
       #   See the README "HTTP observability" section.
     volumes:
       - proxmoxvue-agent-config:/etc/proxmoxvue-agent
-      # Cache for the server-driven config (proxmoxvue.app/config/v1.json).
-      # Persistent so a brief outage of proxmoxvue.app does not immediately
+      # Cache for the server-driven config (apps.mjconsultancy.nl/proxmoxvue/config/v1.json).
+      # Persistent so a brief outage of apps.mjconsultancy.nl does not immediately
       # fall through to the baked-in default; the fetcher then falls back
       # to the cache instead.
       - proxmoxvue-agent-cache:/var/lib/proxmoxvue-agent

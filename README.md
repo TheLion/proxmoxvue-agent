@@ -1,18 +1,18 @@
 <p align="center">
-  <img src="https://proxmoxvue.app/app-icon.svg" width="120" alt="ProxmoxVue logo">
+  <img src="https://apps.mjconsultancy.nl/proxmoxvue/app-icon.svg" width="120" alt="ProxmoxVue logo">
 </p>
 
 <h1 align="center">proxmoxvue-agent</h1>
 
 <p align="center">
-  On-host daemon for <strong><a href="https://proxmoxvue.app">ProxmoxVue</a></strong>,
+  On-host daemon for <strong><a href="https://apps.mjconsultancy.nl/proxmoxvue/">ProxmoxVue</a></strong>,
   the iPad-first Proxmox VE management app.
 </p>
 
 <p align="center">
-  <a href="https://proxmoxvue.app">proxmoxvue.app</a> ·
-  <a href="https://proxmoxvue.app/faq/">FAQ</a> ·
-  <a href="https://proxmoxvue.app/support/">Support</a>
+  <a href="https://apps.mjconsultancy.nl/proxmoxvue/">Website</a> ·
+  <a href="https://apps.mjconsultancy.nl/proxmoxvue/faq/">FAQ</a> ·
+  <a href="https://apps.mjconsultancy.nl/support/?app=proxmoxvue">Support</a>
 </p>
 
 <p align="center">
@@ -101,7 +101,7 @@ a `docker-compose.yml` example.
   [docs/INSTALL.md → Notifications](docs/INSTALL.md#notifications-optional).
   Works with or without a Cloud account: configure only `proxmox:` and
   `webhooks:` to run the agent as a stand-alone notification daemon.
-- Fetches a small startup-config from `https://proxmoxvue.app/config/v1.json`
+- Fetches a small startup-config from `https://apps.mjconsultancy.nl/proxmoxvue/config/v1.json`
   (Supabase URL + publishable key, refreshed every 6 h, cached locally so
   offline starts work). This lets us rotate the backend without shipping
   a new binary.
@@ -164,8 +164,8 @@ maps to one Proxmox host; for multiple hosts, run multiple instances
 
 ## Documentation
 
-- [FAQ](https://proxmoxvue.app/faq/): common questions about the app and agent
-- [Support](https://proxmoxvue.app/support/): get in touch
+- [FAQ](https://apps.mjconsultancy.nl/proxmoxvue/faq/): common questions about the app and agent
+- [Support](https://apps.mjconsultancy.nl/support/?app=proxmoxvue): get in touch
 - [docs/INSTALL.md](docs/INSTALL.md): manual install steps
 - [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md): data-flow and security model
 
