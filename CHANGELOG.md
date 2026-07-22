@@ -10,17 +10,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [1.3.2] - 2026-07-22
 
 The ProxmoxVue website moved to `apps.mjconsultancy.nl/proxmoxvue/` and the
-old `proxmoxvue.app` domain will be retired. Upgrading is recommended for
-every install, even though nothing breaks today.
+old `proxmoxvue.app` domain will be retired. Nothing breaks on older
+agents, but upgrading restores the ability to re-point the backend.
 
 ### Changed
 - **Remote-config endpoint** now defaults to
   `https://apps.mjconsultancy.nl/proxmoxvue/config/v1.json`. Agents on
-  1.3.1 and older keep working for now — `proxmoxvue.app` still answers
-  with a path-preserving 301 — but that redirect disappears when the
-  domain lapses. An agent that cold-starts with an empty cache after
-  that point cannot reach its Supabase project. There is no way to
-  override the endpoint at runtime, so upgrading is the only fix.
+  1.3.1 and older keep reaching the old URL through a path-preserving
+  301 until the domain lapses; after that their fetch simply fails and
+  `Load` falls through to the cache, and then to `BakedInDefault` —
+  which holds the current production Supabase URL and publishable key.
+  So they keep running. What they lose is the point of server-driven
+  config: we can no longer move them to a different backend without
+  shipping a new binary. Upgrade to get that back.
 - Documentation, `docker-compose.example.yml` and the systemd unit now
   reference the new URLs.
 
