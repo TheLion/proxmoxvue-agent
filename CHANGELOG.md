@@ -8,6 +8,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Fixed
+- **The command catch-ups now also run on a timer**, every 5 minutes,
+  instead of only after a Realtime rejoin. That wiring assumed a dead
+  subscription announces itself as a disconnect. It does not always: on
+  26 August 2026, after the backend was paused and resumed, both
+  channels reported `joined` and kept answering heartbeats while no
+  INSERT arrived again. A read command created in that window sat
+  `pending` until the agent was restarted — the code comment predicted
+  exactly this ("without catch-up, missed events stay pending forever"),
+  it just assumed the gap would be visible. Realtime still carries every
+  normal command; the timer bounds a silent stall to minutes and keeps
+  `last_refresh_per_table` in `/health` moving, which is the signal that
+  exposed the stall.
 - **`/health` now covers the Supabase push, not just the Proxmox poll.**
   A Cloud-coupled agent that polls Proxmox fine but has every snapshot
   push rejected used to report `healthy: true, status: ok`, because the

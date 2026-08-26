@@ -32,6 +32,13 @@ const defaultPollInterval = 30 * time.Second
 // It runs on its own ticker, separate from the snapshot push loop.
 const tasksWatchInterval = 60 * time.Second
 
+// catchUpInterval is how often the command catch-ups re-query on their
+// own, independent of a Realtime rejoin. Commands carry a 30s TTL, so a
+// row picked up this late is usually already expired — the point is not
+// to execute it but to stop a silently dead subscription from going
+// unnoticed indefinitely, and to keep /health's last_refresh honest.
+const catchUpInterval = 5 * time.Minute
+
 // maxConcurrentCommands gates concurrent handleCommand / handleReadCommand
 // invocations across both realtime + catch-up paths. Without this cap a
 // catch-up of 200 queued commands spawns 200 simultaneous Proxmox
@@ -330,6 +337,35 @@ func startSupabasePipelines(ctx context.Context, cfg config.File, configPath str
 	if err != nil {
 		return fmt.Errorf("subscribe read_commands: %w", err)
 	}
+
+	// Second caller for both catch-ups, on a timer. They were wired to
+	// the Realtime onConnected callback alone, which assumes a dead
+	// subscription announces itself as a disconnect. It does not always:
+	// on 26 August 2026, after the backend was paused and resumed, both
+	// channels reported `joined` and kept answering heartbeats
+	// (sent=276 acked=275) while no INSERT ever arrived again. A command
+	// created in that window sat `pending` until the agent was
+	// restarted, because without a rejoin nothing ever re-queried.
+	//
+	// Polling every catchUpInterval bounds that to minutes instead of
+	// forever. It is a safety net, not the mechanism: Realtime still
+	// carries every normal command, and a query returning zero rows is
+	// cheap. It also keeps `last_refresh_per_table` in /health moving,
+	// which is what made the stall visible in the first place.
+	go func() {
+		defer RecoverGoroutine("catchup-ticker")
+		ticker := time.NewTicker(catchUpInterval)
+		defer ticker.Stop()
+		for {
+			select {
+			case <-ctx.Done():
+				return
+			case <-ticker.C:
+				cmdCatchUp(ctx)
+				readCatchUp(ctx)
+			}
+		}
+	}()
 	go func() {
 		defer RecoverGoroutine("read-channel-loop")
 		for cmd := range readCh {

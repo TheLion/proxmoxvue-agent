@@ -92,6 +92,26 @@ General → Restart project). A PostgREST process restart alone did not.
 Why the token validation drifted was never established with Supabase, so
 treat a recurrence as possible.
 
+## Known failure: channels `joined`, nothing arriving
+
+A second shape of the same problem, seen the same day. `/health` reports
+both realtime channels as `joined`, the debug log shows heartbeats being
+acknowledged (`sent=276 acked=275 lag=1`), and yet a command created in
+the app is never picked up: its row stays `pending` with `claimed_at`
+empty. The socket is alive; the subscription behind it is not.
+
+Realtime does not replay INSERTs that fired while a subscription was
+down, so the agent catches up by re-querying — and until now it only did
+that after a *rejoin*. No disconnect, no rejoin, no catch-up. The tell is
+`last_refresh_per_table` in `/health`: if those timestamps are stuck at
+the moment the agent started, nothing has re-queried since.
+
+Since the timer was added this bounds itself to about five minutes. On
+older agents, restarting the container forces a rejoin and the catch-up
+picks up whatever piled up — look for `read_commands catch-up rows=N` in
+the log. Commands carry a 30s TTL, so anything old comes back `expired`;
+that is the correct outcome, not a second fault.
+
 ## Missed snapshots are not resent
 
 A push that fails is logged and dropped — there is no disk buffer and no
