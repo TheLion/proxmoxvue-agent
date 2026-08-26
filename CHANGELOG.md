@@ -7,6 +7,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.3.3] - 2026-08-26
+
+Two blind spots of the same shape, both found while diagnosing a 13-hour
+outage: a signal that measured *presence* was being read as proof of
+*delivery*. The agent kept polling Proxmox while every push was rejected
+and reported itself healthy; its Realtime channels kept answering
+heartbeats while no command arrived. Neither is visible from the outside
+unless something checks the result rather than the connection.
+
 ### Fixed
 - **The command catch-ups now also run on a timer**, every 5 minutes,
   instead of only after a Realtime rejoin. That wiring assumed a dead
