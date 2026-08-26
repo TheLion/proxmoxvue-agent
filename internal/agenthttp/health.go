@@ -40,11 +40,24 @@ func (s *Server) handleHealth(w http.ResponseWriter, r *http.Request) {
 
 // evalHealth derives the liveness verdict from a snapshot. The agent is
 // healthy when a successful Proxmox poll happened within the staleness
-// window. A nil LastProxmoxCall during the first staleness window is
-// reported as "starting" (the boot poll has not landed yet); past that
-// window, a missing poll is a fault. Realtime channel state is
+// window and — on a Cloud-coupled agent — a snapshot push landed inside
+// that same window. A nil timestamp during the first staleness window is
+// reported as "starting" (the boot poll/push has not landed yet); past
+// that window, a missing one is a fault. Realtime channel state is
 // deliberately not part of the verdict; channels reconnect routinely
 // (e.g. on hourly token expiry), so alerting on them would flap.
+//
+// The push half exists because polling Proxmox while every push is
+// rejected used to read as healthy. On 25 August 2026 Supabase refused
+// every freshly issued JWT (PostgREST PGRST303) for 13 hours; the agent
+// kept polling, kept reporting `ok`, and the Uptime Kuma monitor stayed
+// green throughout while no snapshot reached the cluster. Poll and push
+// share one tick in runtime.pushOnce, so one window covers both and
+// there is no second knob to tune.
+//
+// It is gated on cloudEnabled: a stand-alone agent (#1512) has no Cloud
+// account and never pushes, so the same deadline would make it report a
+// permanent fault.
 func (s *Server) evalHealth(snap agentstate.Snapshot) (healthy bool, status string) {
 	if snap.LastProxmoxCall == nil {
 		if time.Duration(snap.UptimeSeconds)*time.Second < s.stalenessThreshold {
@@ -56,5 +69,19 @@ func (s *Server) evalHealth(snap agentstate.Snapshot) (healthy bool, status stri
 	if age > s.stalenessThreshold {
 		return false, fmt.Sprintf("Proxmox poll stale; last successful call %ds ago", int(age.Seconds()))
 	}
+
+	if s.cloudEnabled {
+		if snap.LastSupabasePush == nil {
+			if time.Duration(snap.UptimeSeconds)*time.Second < s.stalenessThreshold {
+				return true, "starting"
+			}
+			return false, "no successful Supabase push yet"
+		}
+		pushAge := time.Since(*snap.LastSupabasePush)
+		if pushAge > s.stalenessThreshold {
+			return false, fmt.Sprintf("Supabase push stale; last successful push %ds ago", int(pushAge.Seconds()))
+		}
+	}
+
 	return true, "ok"
 }

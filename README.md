@@ -137,10 +137,15 @@ curl -H "Authorization: Bearer $TOKEN" "http://127.0.0.1:9123/logs?level=debug&l
 call, last Supabase push, per-table refresh times, realtime channel
 states, and a computed `healthy` boolean plus a `status` reason. It
 responds HTTP 503 when the agent has not completed a successful Proxmox
-poll within ~3× the poll interval, and 200 otherwise. That way a plain
-HTTP monitor catches a wedged poll loop without inspecting the body,
-while a content-aware check (e.g. an Uptime Kuma JSON query on
-`status`) can surface the reason in its alert. `/logs` returns plain
+poll within ~3× the poll interval — and, on a Cloud-coupled agent, when
+no snapshot push has landed inside that same window — and 200
+otherwise. Poll and push run on one tick, so a push that keeps failing
+while the poll succeeds (a rejected token, a backend outage) is a
+fault, not a healthy agent. Stand-alone agents never push and are not
+held to the push deadline. That way a plain HTTP monitor catches a
+wedged poll loop without inspecting the body, while a content-aware
+check (e.g. an Uptime Kuma JSON query on `status`) can surface the
+reason in its alert. `/logs` returns plain
 text; `level` (debug|info|warn|error, default info) and `limit`
 (1–1000, default 100) filter the output.
 

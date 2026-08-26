@@ -186,7 +186,7 @@ func Start(ctx context.Context, configPath, version string, rc remoteconfig.Conf
 	if cfg.Agent.HTTP.Enabled {
 		srv := agenthttp.New(cfg.Agent.HTTP, state, agenthttp.LogReadConfig{
 			FilePath: cfg.Agent.EffectiveLogRotation().FilePath,
-		}, interval)
+		}, interval, mode != config.ModeStandalone)
 		go func() {
 			defer RecoverGoroutine("agenthttp-server")
 			if err := srv.Run(ctx); err != nil {

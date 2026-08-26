@@ -15,12 +15,17 @@ import (
 
 const testToken = "test-bearer-token-0123456789abcdef"
 
+// newTestServer builds a stand-alone-mode server: cloudEnabled is false,
+// so the health verdict rests on the Proxmox poll alone. The Cloud half
+// is exercised by the cloudEnabled cases in TestEvalHealth and by
+// TestHandleHealth_StalePushReturns503.
 func newTestServer(state *agentstate.State, logPath string) *Server {
 	return New(
 		config.HTTPConfig{Enabled: true, Bind: "127.0.0.1:0", BearerToken: testToken},
 		state,
 		LogReadConfig{FilePath: logPath},
 		30*time.Second,
+		false,
 	)
 }
 
@@ -108,23 +113,35 @@ func TestHandleHealth_AfterProxmoxCall(t *testing.T) {
 }
 
 func TestEvalHealth(t *testing.T) {
-	s := &Server{stalenessThreshold: 90 * time.Second}
+	standalone := &Server{stalenessThreshold: 90 * time.Second}
+	cloud := &Server{stalenessThreshold: 90 * time.Second, cloudEnabled: true}
 	recent := time.Now()
 	old := time.Now().Add(-5 * time.Minute)
 	cases := []struct {
 		name        string
+		srv         *Server
 		snap        agentstate.Snapshot
 		wantHealthy bool
 		wantStatus  string // "" = don't assert exact text
 	}{
-		{"recent poll → ok", agentstate.Snapshot{LastProxmoxCall: &recent}, true, "ok"},
-		{"stale poll → unhealthy", agentstate.Snapshot{LastProxmoxCall: &old}, false, ""},
-		{"no poll, still booting → starting", agentstate.Snapshot{UptimeSeconds: 3}, true, "starting"},
-		{"no poll, up long → unhealthy", agentstate.Snapshot{UptimeSeconds: 600}, false, "no successful Proxmox poll yet"},
+		{"recent poll → ok", standalone, agentstate.Snapshot{LastProxmoxCall: &recent}, true, "ok"},
+		{"stale poll → unhealthy", standalone, agentstate.Snapshot{LastProxmoxCall: &old}, false, ""},
+		{"no poll, still booting → starting", standalone, agentstate.Snapshot{UptimeSeconds: 3}, true, "starting"},
+		{"no poll, up long → unhealthy", standalone, agentstate.Snapshot{UptimeSeconds: 600}, false, "no successful Proxmox poll yet"},
+
+		// Cloud-coupled: the push counts too. The stale-push row is the
+		// 25 August 2026 failure — polling fine, every push rejected.
+		{"cloud, recent poll + recent push → ok", cloud, agentstate.Snapshot{LastProxmoxCall: &recent, LastSupabasePush: &recent}, true, "ok"},
+		{"cloud, recent poll + stale push → unhealthy", cloud, agentstate.Snapshot{LastProxmoxCall: &recent, LastSupabasePush: &old}, false, ""},
+		{"cloud, no push yet, still booting → starting", cloud, agentstate.Snapshot{LastProxmoxCall: &recent, UptimeSeconds: 3}, true, "starting"},
+		{"cloud, no push yet, up long → unhealthy", cloud, agentstate.Snapshot{LastProxmoxCall: &recent, UptimeSeconds: 600}, false, "no successful Supabase push yet"},
+
+		// Stand-alone never pushes; the same snapshot must stay green.
+		{"stand-alone, no push, up long → ok", standalone, agentstate.Snapshot{LastProxmoxCall: &recent, UptimeSeconds: 600}, true, "ok"},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			healthy, status := s.evalHealth(tc.snap)
+			healthy, status := tc.srv.evalHealth(tc.snap)
 			if healthy != tc.wantHealthy {
 				t.Errorf("healthy=%v want %v", healthy, tc.wantHealthy)
 			}
@@ -135,6 +152,41 @@ func TestEvalHealth(t *testing.T) {
 				t.Error("an unhealthy verdict must carry a status reason")
 			}
 		})
+	}
+}
+
+// TestHandleHealth_StalePushReturns503 drives the full handler with the
+// exact shape of the 25 August 2026 outage: a Proxmox poll that just
+// succeeded and a Supabase push 13 hours old. Uptime Kuma monitor 144
+// reads `status` out of the body and accepts 503 as a status code, so
+// both the code and the reason string have to be right for the alert to
+// fire.
+func TestHandleHealth_StalePushReturns503(t *testing.T) {
+	state := agentstate.New("v1")
+	// Push first, then let the window lapse, then poll: that leaves the
+	// poll fresh and the push stale, so the verdict can only come from
+	// the Supabase half.
+	state.RecordSupabasePush()
+	time.Sleep(120 * time.Millisecond)
+	state.RecordProxmoxCall()
+	s := &Server{token: testToken, state: state, stalenessThreshold: 50 * time.Millisecond, cloudEnabled: true}
+
+	rec := callAuthed(s, s.handleHealth, "/health")
+	if rec.Code != http.StatusServiceUnavailable {
+		t.Fatalf("stale push should yield 503, got %d", rec.Code)
+	}
+	var resp struct {
+		Healthy bool   `json:"healthy"`
+		Status  string `json:"status"`
+	}
+	if err := json.Unmarshal(rec.Body.Bytes(), &resp); err != nil {
+		t.Fatalf("invalid JSON: %v", err)
+	}
+	if resp.Healthy {
+		t.Error("healthy should be false while pushes are failing")
+	}
+	if resp.Status == "ok" || resp.Status == "" {
+		t.Errorf("status must name the fault, got %q", resp.Status)
 	}
 }
 

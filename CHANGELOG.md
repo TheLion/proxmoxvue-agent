@@ -7,6 +7,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+- **`/health` now covers the Supabase push, not just the Proxmox poll.**
+  A Cloud-coupled agent that polls Proxmox fine but has every snapshot
+  push rejected used to report `healthy: true, status: ok`, because the
+  verdict rested on `last_proxmox_call` alone — `last_supabase_push` was
+  in the body but counted for nothing. On 25 August 2026 that hid a
+  13-hour outage: Supabase refused every freshly issued JWT (PostgREST
+  `PGRST303`, "JWT issued at future"), no snapshot reached the cluster,
+  and the Uptime Kuma monitor watching `/health` stayed green the whole
+  time. The push is now held to the same staleness window as the poll —
+  they share one tick in `pushOnce`, so there is no second knob — and a
+  stale push yields HTTP 503 with a reason naming Supabase. Stand-alone
+  agents (#1512) are exempt: they have no Cloud account and never push.
+
 ## [1.3.2] - 2026-07-22
 
 The ProxmoxVue website moved to `apps.mjconsultancy.nl/proxmoxvue/` and the

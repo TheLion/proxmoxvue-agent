@@ -42,12 +42,17 @@ type Server struct {
 	state              *agentstate.State
 	logCfg             LogReadConfig
 	stalenessThreshold time.Duration
+	cloudEnabled       bool
 }
 
 // New builds a Server from the HTTP config block, the live agent state
-// (read by /health), the log-read config (used by /logs) and the
-// agent's poll interval (used to derive the /health staleness window).
-func New(cfg config.HTTPConfig, state *agentstate.State, logCfg LogReadConfig, pollInterval time.Duration) *Server {
+// (read by /health), the log-read config (used by /logs), the agent's
+// poll interval (used to derive the /health staleness window) and
+// whether this agent is Cloud-coupled. The last one gates the Supabase
+// half of the health verdict: a stand-alone deploy (#1512) never
+// pushes, so holding it to a push deadline would report a permanent
+// fault.
+func New(cfg config.HTTPConfig, state *agentstate.State, logCfg LogReadConfig, pollInterval time.Duration, cloudEnabled bool) *Server {
 	staleness := pollInterval * healthStalenessMultiplier
 	if staleness < minHealthStaleness {
 		staleness = minHealthStaleness
@@ -58,6 +63,7 @@ func New(cfg config.HTTPConfig, state *agentstate.State, logCfg LogReadConfig, p
 		state:              state,
 		logCfg:             logCfg,
 		stalenessThreshold: staleness,
+		cloudEnabled:       cloudEnabled,
 	}
 }
 
