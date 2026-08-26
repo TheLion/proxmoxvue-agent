@@ -173,6 +173,7 @@ maps to one Proxmox host; for multiple hosts, run multiple instances
 - [Support](https://apps.mjconsultancy.nl/support/?app=proxmoxvue): get in touch
 - [docs/INSTALL.md](docs/INSTALL.md): manual install steps
 - [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md): data-flow and security model
+- [docs/TROUBLESHOOTING.md](docs/TROUBLESHOOTING.md): what to check when the app stops seeing updates
 
 ## License
 
