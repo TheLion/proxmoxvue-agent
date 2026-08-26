@@ -137,20 +137,35 @@ condition does not match; the agent interprets that as "already
 claimed". Two agents claiming the same row at the same time therefore
 get an automatic winner/loser split.
 
-### No catch-up: presence-based gating
+### Catch-up and presence gating
 
-The agent does not scan on reconnect. Instead it enables Supabase
-Realtime presence on its command channel, and the iOS app subscribes
-to it. While the agent's WS is connected, iOS clients see
-`presence_join` and can enable enqueue actions; when the WS drops,
-they receive a `presence_leave` within ~15 s and the UI disables the
-actions.
+Two mechanisms, answering different questions.
 
-This is stricter than `hosts.last_seen_at` (REST-based and missing
-WS-only disconnects) and covers the case where an agent still pushes
-status but its command-subscribe is dead. The 30 s TTL remains as a
-safety net for the rare race where the agent's WS drops between
-enqueue and execution.
+**Catch-up** answers "what did I miss". Realtime does not replay
+INSERTs that fired while a subscription was down, so the agent
+re-queries for `pending` rows. That runs on every successful (re)join,
+and — since 1.3.3 — every 5 minutes regardless. The timer exists
+because a rejoin is not guaranteed to happen: on 26 August 2026 the
+backend was paused and resumed, after which both channels reported
+`joined` and kept answering heartbeats while no INSERT ever arrived
+again. No disconnect meant no rejoin meant no catch-up, and a command
+created in that window stayed `pending` indefinitely. The query is
+cheap and usually returns nothing; its second job is keeping
+`last_refresh_per_table` in `/health` moving, which is the only outside
+signal that the subscription is still delivering.
+
+**Presence** answers "is the agent there right now". The agent enables
+Supabase Realtime presence on its command channel and the iOS app
+subscribes: while the WS is connected clients see `presence_join` and
+enable enqueue actions; on a drop they get `presence_leave` within
+~15 s and the UI disables them. Stricter than `hosts.last_seen_at`
+(REST-based, misses WS-only disconnects).
+
+Presence is a liveness signal, not a delivery signal — the outage above
+is exactly the case where it stays green while nothing arrives. Do not
+use it as evidence that data is flowing; that is what the timestamps in
+`/health` are for. The 30 s command TTL remains the safety net for the
+race where the WS drops between enqueue and execution.
 
 ## Outbound connections
 

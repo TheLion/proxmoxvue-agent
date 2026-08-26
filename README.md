@@ -145,7 +145,17 @@ fault, not a healthy agent. Stand-alone agents never push and are not
 held to the push deadline. That way a plain HTTP monitor catches a
 wedged poll loop without inspecting the body, while a content-aware
 check (e.g. an Uptime Kuma JSON query on `status`) can surface the
-reason in its alert. `/logs` returns plain
+reason in its alert.
+
+`last_refresh_per_table` is worth knowing about when something looks
+stuck: it moves every time the agent re-queries the command tables, which
+happens on every Realtime (re)join and every 5 minutes. Timestamps that
+sit still mean the agent is no longer catching up, and that is the one
+outside signal that a subscription has gone quiet without disconnecting —
+the channels keep reporting `joined` in that state. See
+[docs/TROUBLESHOOTING.md](docs/TROUBLESHOOTING.md).
+
+`/logs` returns plain
 text; `level` (debug|info|warn|error, default info) and `limit`
 (1–1000, default 100) filter the output.
 
