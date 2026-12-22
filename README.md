@@ -173,7 +173,7 @@ text; `level` (debug|info|warn|error, default info) and `limit`
 ## Supported platforms
 
 Linux with systemd (Debian, Ubuntu, Raspberry Pi OS 64-bit), built for
-`amd64` and `arm64`. Tested against Proxmox VE 8.x. One agent enrollment
+`amd64` and `arm64`. Tested against Proxmox VE 8.x and 9.x (up to 9.3). One agent enrollment
 maps to one Proxmox host; for multiple hosts, run multiple instances
 (separate machines, or one machine with multiple containers).
 

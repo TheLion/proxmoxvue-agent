@@ -23,7 +23,7 @@ This document covers options 1 and 2 (the systemd-based install). Option
 
 ## Requirements (options 1 & 2)
 
-- Linux with systemd: Proxmox VE 8.x, Debian 12, Ubuntu 22.04+, or
+- Linux with systemd: Proxmox VE 8.x or 9.x, Debian 12, Ubuntu 22.04+, or
   Raspberry Pi OS 64-bit (Bookworm)
 - Architecture: `amd64` or `arm64` (no `armv7` / 32-bit ARM)
 - Root access on the host (the install script uses `sudo`)
