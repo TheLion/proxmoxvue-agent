@@ -267,6 +267,13 @@ type TaskStatus struct {
 	ExitStatus string
 }
 
+// TaskSucceeded reports whether a finished task did its work. Proxmox
+// ends a task that also logged warnings with "WARNINGS: n" instead of
+// "OK"; that is still a success.
+func TaskSucceeded(exitStatus string) bool {
+	return exitStatus == "OK" || strings.HasPrefix(exitStatus, "WARNINGS")
+}
+
 // TaskStatus GET /api2/json/nodes/{node}/tasks/{upid}/status.
 func (c *Client) TaskStatus(ctx context.Context, node, upid string) (TaskStatus, error) {
 	encoded := url.PathEscape(upid)

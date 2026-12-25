@@ -276,7 +276,7 @@ func (d *Dispatcher) Handle(ctx context.Context, cmd supabase.Command) error {
 	// 6. Done.
 	result := map[string]any{"upid": upid, "exitstatus": st.ExitStatus}
 	status := "done"
-	if st.ExitStatus != "OK" {
+	if !proxmox.TaskSucceeded(st.ExitStatus) {
 		status = "failed"
 	}
 	if err := d.store.CompleteCommand(ctx, cmd.ID, status, result); err != nil {

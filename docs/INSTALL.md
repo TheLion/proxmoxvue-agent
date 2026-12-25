@@ -212,7 +212,7 @@ webhooks:
 | Event | Fires when |
 |---|---|
 | `node.offline` | A cluster node transitions from `online` to not-online. |
-| `backup.failed` | A `vzdump` backup task finishes with a non-OK status. |
+| `backup.failed` | A `vzdump` backup task fails. A backup that finishes with warnings counts as successful. |
 | `vm.stopped` | A VM or LXC transitions from `running` to `stopped`. |
 
 An empty `events` list, an unknown event name, or an unparseable `url`

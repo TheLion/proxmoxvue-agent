@@ -7,6 +7,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.3.4] - 2026-12-25
+
+### Fixed
+- **A task that ends with `WARNINGS: n` now counts as successful.**
+  Proxmox uses that exit status for a task that did its work but logged
+  warnings. The agent treated everything other than `OK` as a failure,
+  so a good backup with a warning sent a `backup.failed` notification,
+  and a Cloud command such as starting a VM was stored as `failed`.
+
 ## [1.3.3] - 2026-08-26
 
 Two blind spots of the same shape, both found while diagnosing a 13-hour

@@ -45,8 +45,8 @@ path, independent of the Supabase push. It is enabled lazily: no
   `vm.stopped` (running → stopped). State is per-process and not
   persisted.
 - *Tasks watcher:* a separate 60 s ticker polls `/cluster/tasks` and
-  emits `backup.failed` for each finished `vzdump` task with a non-OK
-  status. `vzdump` tasks are filtered client-side because
+  emits `backup.failed` for each finished `vzdump` task that failed;
+  `WARNINGS: n` counts as success. `vzdump` tasks are filtered client-side because
   `/cluster/tasks` has no server-side type filter. The watcher
   de-duplicates on task UPID.
 

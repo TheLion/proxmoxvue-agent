@@ -5,6 +5,8 @@ import (
 	"encoding/json"
 	"fmt"
 	"time"
+
+	"github.com/TheLion/proxmoxvue-agent/internal/proxmox"
 )
 
 // maxSeenUPIDs caps the dedup set so a long-lived agent cannot grow
@@ -30,7 +32,7 @@ type rawTask struct {
 }
 
 // TasksWatcher polls /cluster/tasks for finished vzdump backups and
-// emits a backup.failed event for each one that ended non-OK.
+// emits a backup.failed event for each one that failed.
 type TasksWatcher struct {
 	pve         TaskLister
 	seen        map[string]bool
@@ -43,7 +45,7 @@ func NewTasksWatcher(pve TaskLister) *TasksWatcher {
 }
 
 // Poll fetches vzdump tasks and emits a backup.failed event for each
-// newly-seen task that ended with a non-OK status. The first poll only
+// newly-seen task that failed (see proxmox.TaskSucceeded). The first poll only
 // records every existing UPID as a baseline and emits nothing. Tasks
 // still running (endtime == 0) are left unmarked so a later poll can
 // re-evaluate them once they finish.
@@ -82,7 +84,7 @@ func (w *TasksWatcher) Poll(ctx context.Context) ([]Event, error) {
 		if t.EndTime <= 0 {
 			continue // still running; re-evaluate on a later poll
 		}
-		if t.Status != "OK" {
+		if !proxmox.TaskSucceeded(t.Status) {
 			events = append(events, Event{
 				Kind:      KindBackupFailed,
 				SubjectID: t.ID,

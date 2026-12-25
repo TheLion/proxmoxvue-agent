@@ -79,6 +79,18 @@ func TestTasksWatcher_OKTaskNoEvent(t *testing.T) {
 	}
 }
 
+func TestTasksWatcher_WarningsTaskNoEvent(t *testing.T) {
+	w := NewTasksWatcher(&fakeLister{payloads: []json.RawMessage{
+		tasks(),
+		tasks(task("UPID:pve-01:003", "vzdump", "WARNINGS: 1", 1900, "101")),
+	}})
+	w.Poll(context.Background())
+	events, _ := w.Poll(context.Background())
+	if len(events) != 0 {
+		t.Fatalf("a backup that succeeded with warnings must emit no event, got %d", len(events))
+	}
+}
+
 func TestTasksWatcher_AlreadySeenTaskNoEvent(t *testing.T) {
 	failed := tasks(task("UPID:pve-01:004", "vzdump", "error", 2000, "101"))
 	w := NewTasksWatcher(&fakeLister{payloads: []json.RawMessage{

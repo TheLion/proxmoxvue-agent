@@ -142,6 +142,33 @@ func TestHandle_HappyPath(t *testing.T) {
 	}
 }
 
+func TestHandle_ExitStatusDecidesCompletion(t *testing.T) {
+	for exit, want := range map[string]string{
+		"OK":             "done",
+		"WARNINGS: 1":    "done",
+		"command failed": "failed",
+	} {
+		actor := &fakeActor{
+			perform: func(context.Context, proxmox.GuestKind, string, int, proxmox.Action) (string, error) {
+				return "UPID:x", nil
+			},
+			await: func(_ context.Context, _, upid string, _ time.Duration) (proxmox.TaskStatus, error) {
+				return proxmox.TaskStatus{UPID: upid, Done: true, ExitStatus: exit}, nil
+			},
+		}
+		store := &fakeStore{claimRet: func(int64) (bool, error) { return true, nil }}
+		if err := New(actor, store).Handle(context.Background(), newCmd(7, "start", "qemu", "n1", 112)); err != nil {
+			t.Fatalf("%s: err: %v", exit, err)
+		}
+		if got := store.completed[7].status; got != want {
+			t.Errorf("%s: status=%q want %q", exit, got, want)
+		}
+		if got := store.completed[7].result["exitstatus"]; got != exit {
+			t.Errorf("exitstatus=%v want %q", got, exit)
+		}
+	}
+}
+
 func TestHandle_AlreadyClaimed_NoOp(t *testing.T) {
 	performed := false
 	actor := &fakeActor{
